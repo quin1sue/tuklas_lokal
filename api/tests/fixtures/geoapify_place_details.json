@@ -1,0 +1,34 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "feature_type": "details",
+        "place_id": "test-place-olivarez",
+        "name": "Olivarez Plaza",
+        "categories": [
+          "commercial.shopping_mall",
+          "commercial"
+        ],
+        "formatted": "Tagaytay - Nasugbu Hwy, Tagaytay, 4120 Cavite, Philippines",
+        "address_line1": "Tagaytay - Nasugbu Hwy",
+        "address_line2": "Tagaytay, 4120 Cavite, Philippines",
+        "lat": 14.1175347,
+        "lon": 120.9619564,
+        "website": "https://example.com/olivarez-plaza",
+        "opening_hours": "Mo-Su 10:00-21:00",
+        "description": "Synthetic fixture description for offline tests.",
+        "datasource": {
+          "sourcename": "openstreetmap",
+          "attribution": "© OpenStreetMap contributors",
+          "license": "Open Database License"
+        }
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [120.9619564, 14.1175347]
+      }
+    }
+  ]
+}

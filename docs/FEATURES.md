@@ -1,5 +1,8 @@
 # Feature Catalog
 
+Provider: Geoapify (Places, Geocoding, Place Details) via the FastAPI backend.
+Geographic scope: Tagaytay City only.
+
 ## MVP
 | ID | Feature | Pillar | Priority |
 |---|---|---|---|
@@ -24,9 +27,21 @@
 | F-19 | Compare 2–3 places | Decide | Must |
 | F-20 | Curated featured content JSON | Discover | Could |
 | F-21 | Native share action | Discover | Could |
+| F-22 | Tagaytay scope enforcement (backend) | Foundation | Must |
+| F-23 | Provider attribution display | Foundation | Must |
+
+## Explicitly excluded while provider lacks the data
+- Ratings and rating counts.
+- Price level.
+- User reviews / review text.
+- Provider-supplied place photos.
+
+If a later provider or verified field makes these available, they return as new features with their
+attribution requirements — they are not silently approximated.
 
 ## Post-MVP ideas (not commitments)
 - Natural-language search.
+- Additional cities (requires a new boundary, scope rules, and product decision).
 - Discovery Trails.
 - Local events.
 - Community tips/photos/reviews.

@@ -1,7 +1,14 @@
 # Tuklas Lokal — MVP Definition
 
 ## MVP objective
-Deliver a coherent Android-first application demonstrating the three product pillars: Identify, Discover, and Decide. The MVP should be achievable as a class project and should not require public hosting, user accounts, or a backend database.
+Deliver a coherent Android-first application demonstrating the three product pillars — Identify,
+Discover, and Decide — for **Tagaytay City only**, using **Geoapify** as the place and geocoding
+provider behind our FastAPI backend. The MVP should be achievable as a class project and should not
+require public hosting, user accounts, or a backend database.
+
+Geographic scope is a functional requirement, not a preference: every discovery/search/detail path
+is bounded to the supported Tagaytay area and the backend enforces it (see [`ARCHITECTURE.md`](ARCHITECTURE.md)
+and [`PRD.md`](PRD.md) §7).
 
 ## In-scope MVP features
 
@@ -14,27 +21,39 @@ Deliver a coherent Android-first application demonstrating the three product pil
 ### B. Location
 - Request foreground location only when a feature needs it.
 - Explain why location is requested.
-- Current-location nearby search.
-- Manual location/area fallback when permission is denied, GPS is unavailable, or user wants another area.
-- Radius presets (suggested: 1, 3, 5, 10 km; validate UI).
+- Current-location nearby search, intersected with the Tagaytay City area. Backend endpoint and
+  local radius/distance rules are implemented; Flutter UI is pending.
+- Manual area fallback when permission is denied, GPS is unavailable, or the user wants another part
+  of the city. Fallback options must be in-scope (e.g. supported Tagaytay areas/landmarks), not an
+  arbitrary nationwide address search.
+- Radius presets (suggested: 1, 3, 5, 10 km; validate UI). The backend accepts 100–10,000 m. A
+  radius is a search aid, never treated as the city boundary.
 - Avoid background location.
 
 ### C. Discover
-- Nearby places feed.
-- Search by name/text.
-- Browse a modest category list (initial candidates: food, cafes, nature, scenic spots, shopping, attractions, study spots, hangout).
+- Nearby places feed, limited to the Tagaytay area.
+- Search by name/text, scoped to Tagaytay.
+- Browse a modest category list (initial candidates: food, cafes, nature, scenic spots, shopping, attractions, study spots, hangout), mapped to Geoapify category keys.
 - Map/list toggle.
-- Basic category and radius filters.
+- Basic category and radius filters; provider-supported attribute filters (Geoapify conditions) only where verified useful.
 - Open place detail.
 - Interest preferences stored locally and used in deterministic ranking.
 - Featured/Hidden Gems section powered by independent curated JSON content if time permits.
 - Clear indication of provider vs curated content.
+- Out-of-scope results and queries handled explicitly (not reported as "no places exist").
 
 ### D. Place detail
 - Name, category, address, coordinates/map placement where provided.
-- Rating/count and price level when available.
-- Opening hours/status when available.
-- Photos and reviews only if provider access, API costs, and attribution requirements are validated.
+- Opening-hours text and website when the provider supplies them. No open/closed status is derived
+  from the text.
+- Contact details remain **Pending**: the provider documents a `contact` group but not its inner key
+  names, so phone/email fields are not exposed until they are verified.
+- Provider attribution ("© OpenStreetMap contributors" and Geoapify credit on the Free plan).
+- Ratings, rating counts, price level, and user reviews are **out of MVP scope**: Geoapify's current
+  Places/Place Details reference does not document them, and they must not be invented,
+  approximated from other signals, or stubbed with fake values.
+- Place photos are not part of the MVP unless a verified provider field or an app-owned curated
+  image is available (curated images must be licensed and labelled).
 - Save favorite locally.
 - Add/remove from Compare.
 - Missing fields handled gracefully.
@@ -44,7 +63,7 @@ Deliver a coherent Android-first application demonstrating the three product pil
 - Show consent/notice that photo is sent to external AI for analysis.
 - Optional location context; manual area fallback.
 - Backend image clue extraction using vision AI.
-- Search real provider listings using clues.
+- Search real Geoapify listings using clues, bounded to the Tagaytay area.
 - Deterministic candidate scoring/ranking.
 - Display likely candidate(s) with match explanation/uncertainty.
 - No-match state and retry.
@@ -53,10 +72,11 @@ Deliver a coherent Android-first application demonstrating the three product pil
 
 ### F. Decide — Compare
 - Compare 2–3 places (default proposal; confirm in UI task).
-- Comparison view for fields available across selected candidates.
+- Comparison view for fields available across selected candidates: name, category, address, distance,
+  opening hours/status, contact/website, provider conditions, and curated tags.
 - Add/remove candidates.
 - Handle missing data.
-- Comparison is based on factual provider fields and local curated metadata; no AI-generated scores in initial MVP.
+- Comparison is based on factual provider fields and local curated metadata; no AI-generated scores in initial MVP. Ratings/price fields are omitted while the provider does not supply them.
 
 ### G. Local personalization
 - Interests/preferences.
@@ -68,17 +88,21 @@ Deliver a coherent Android-first application demonstrating the three product pil
 ### H. Backend
 - FastAPI local backend.
 - Health endpoint.
-- Typed/validated request and response contracts.
-- Gemini vision integration.
-- Place-provider search/details integration (provider decision remains to be confirmed).
+- Typed/validated, app-owned request and response contracts (no raw provider JSON to the client).
+- Vision AI integration (provider/model `Pending`).
+- Geoapify integration: Places search, Geocoding, Place Details.
+- Tagaytay geographic enforcement: origin validation and per-result point-in-polygon filtering.
 - Scanner orchestration and matching/ranking logic.
 - Curated JSON content endpoint if curated discovery is in MVP.
-- Configuration through environment variables.
-- Friendly, structured errors.
+- Configuration through environment variables; private keys backend-only.
+- Friendly, structured errors with stable codes.
 - No database.
 - No public deployment.
 
 ## MVP exclusions
+- Nationwide or multi-city place coverage; any location search outside Tagaytay City.
+- Ratings, rating counts, price levels, user reviews, and provider photos (not supplied by the
+  selected provider's documented place APIs).
 - Authentication/accounts.
 - Cloud synchronization.
 - Social features and public community submissions.
@@ -107,7 +131,9 @@ Deliver a coherent Android-first application demonstrating the three product pil
 - [ ] User can toggle map/list.
 - [ ] User can use filters and radius.
 - [ ] User can open a place detail.
-- [ ] Denied location has a usable manual-location fallback.
+- [ ] Denied location has a usable manual-location fallback inside Tagaytay.
+- [ ] Out-of-scope origins/queries return an explicit, user-readable scope message.
+- [ ] Places outside the supported Tagaytay area never reach the client via nearby, search, or identify.
 
 ### Identify
 - [ ] User can take or choose a photo.
@@ -135,8 +161,9 @@ Deliver a coherent Android-first application demonstrating the three product pil
 
 ### Reliability/security
 - [ ] API keys are not committed.
-- [ ] Backend secret keys are not embedded in Flutter.
+- [ ] Backend secret keys are not embedded in Flutter; the public tile key is separate and documented as extractable.
 - [ ] API failure states are handled.
+- [ ] Provider attribution (OpenStreetMap, Geoapify) is displayed where place/map data appears.
 - [ ] No unverified claim that a feature works; tested flows documented.
 - [ ] Project builds and test checks pass for implemented slices.
 

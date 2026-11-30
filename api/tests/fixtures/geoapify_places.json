@@ -1,0 +1,42 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "place_id": "test-place-olivarez",
+        "name": "Olivarez Plaza",
+        "categories": [
+          "commercial.shopping_mall",
+          "commercial"
+        ],
+        "formatted": "Tagaytay - Nasugbu Hwy, Tagaytay, 4120 Cavite, Philippines",
+        "address_line1": "Tagaytay - Nasugbu Hwy",
+        "distance": 42.5,
+        "datasource": {
+          "attribution": "© OpenStreetMap contributors"
+        }
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [120.9619564, 14.1175347]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "place_id": "test-place-alfonso",
+        "name": "Outside Tagaytay",
+        "categories": [
+          "catering.restaurant"
+        ],
+        "formatted": "Alfonso, Cavite, Philippines",
+        "distance": 1200.0
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [120.8554205, 14.1380464]
+      }
+    }
+  ]
+}
