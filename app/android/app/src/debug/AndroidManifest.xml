@@ -4,4 +4,7 @@
          to allow setting breakpoints, to provide hot reload, etc.
     -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Development only: permit local HTTP to the FastAPI backend. Release builds do not
+         inherit this flag, so production traffic is not allowed to use cleartext HTTP. -->
+    <application android:usesCleartextTraffic="true" />
 </manifest>

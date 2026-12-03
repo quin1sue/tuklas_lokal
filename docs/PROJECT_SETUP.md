@@ -1,180 +1,257 @@
-# Project Setup Notes
+# Project Setup and Verification
 
-Verification log for the local development environment. Commands and versions below were
-observed by running them on the developer machine; anything not run is marked **Unverified**.
+**Status:** Updated for the frozen two-day submission on 2026-12-01. Scope is in
+[`MVP.md`](MVP.md); decisions are in [`DECISIONS.md`](DECISIONS.md).
+
+This is a local academic setup. There is no public hosting, database, or authentication. Commands
+below are the supported path; anything not run is marked **Unverified**.
 
 ## Prerequisites
-- Flutter SDK and Dart SDK.
-- Android Studio or Android SDK tools (cmdline-tools, platform, build-tools).
-- Android emulator or Android device with developer options/USB debugging.
-- Python 3.12 environment for the FastAPI backend, managed with `uv`.
-- A Geoapify account and a Places API key. `GEOAPIFY_PLACES_API_KEY` is **required** for backend startup; Place Details uses it too unless the optional `GEOAPIFY_PLACE_DETAILS_API_KEY` is set. The Geocoding key is still unused.
+
+- Flutter SDK / Dart SDK.
+- Android SDK, platform tools, emulator or physical device.
+- Python 3.12 with `uv`.
+- A Geoapify Places API key.
+- A Gemini API key for `POST /api/v1/identify` (default `gemini-3.5-flash-lite`).
+- A **separate public Geoapify map-tile key** for live maps (optional; list mode works without it).
 - Git.
 
-## Verified environment (2026-11-23)
+No database, Docker, or geocoding key is required for the submission. Never use the backend Places
+key as the Flutter map-tile key.
 
-| Tool | Version | Command run | Status |
-|---|---|---|---|
-| Flutter | 3.47.9 stable (framework `c197ca5199`) | `flutter --version` | Verified |
-| Dart | 3.13.7 | `dart --version` | Verified |
-| Python (system) | 3.14.10 | `python3 --version` | Verified |
-| Python (backend venv) | 3.12.14 | `uv run python -c "import sys; print(sys.version)"` | Verified |
-| uv | 0.13.8 | `uv --version` | Verified |
-| FastAPI | 0.165.0 | `uv run python -c "import fastapi; print(fastapi.__version__)"` | Verified |
-| Java (system JDK) | 27.0.1 | `java -version` | Verified, unsupported for AGP |
-| Git | 2.56.1 | `git --version` | Verified |
-| Gradle wrapper | 9.3.1 | `app/android/gradle/wrapper/gradle-wrapper.properties` | Configured |
-| AGP / Kotlin | 9.1.0 / 2.4.0 | `app/android/settings.gradle.kts` | Configured |
-| Android SDK / `adb` | — | `flutter doctor -v` | **Missing (blocker)** |
-| Android emulator/device | — | `flutter doctor -v` | **Missing (blocker)** |
+## Verified environment
 
-### Compatibility notes
-- The backend pins Python 3.12 via `api/.python-version`; `pyproject.toml` requires `>=3.12`.
-  The system Python 3.14 is only used by `uv` to create the 3.12 environment, not to run FastAPI.
-- AGP 9.1 is tested against JDK 17–21. The system JDK 27 is likely incompatible; once Android
-  Studio is installed, point Flutter at its bundled JDK
-  (`flutter config --jdk-dir=/path/to/android-studio/jbr`). **Unverified** until an Android build runs.
-- Gradle 9 + AGP 9.1 + Kotlin 2.4 is a new combination; the first
-  `flutter build apk --debug` is the real compatibility test. **Not yet run.**
+These versions were recorded on 2026-11-23; re-check before the demo.
 
-## Android setup blocker
+| Tool | Version | Status |
+|---|---|---|
+| Flutter | 3.47.9 stable | Verified at that time |
+| Dart | 3.13.7 | Verified at that time |
+| Python (backend) | 3.12.14 | Verified |
+| `uv` | 0.13.8 | Verified |
+| FastAPI | 0.165.0 | Verified |
+| Git | 2.56.1 | Verified |
+| Android device | Infinix X6837, Android 13 (API 33) | Detected over ADB on 2026-12-03; disconnected before map installation |
+| System JDK | 27.0.1 | Unsupported for AGP; use Android Studio JDK 17–21 |
 
-`flutter doctor -v` currently reports `✗ Unable to locate Android SDK` and no `adb`. Until an SDK,
-platform tools, and an emulator/device exist, no Android build or run can be verified. Desktop
-Linux builds are available but are not the product target and were not required by Phase 0.
+On 2026-12-03 `flutter build apk --debug` completed and produced a debug APK. A physical Infinix
+Android 13 device was detected but disconnected before installation. Live map verification also
+requires a separate public Geoapify map-tile key; without it, only the missing-key state can be
+checked.
 
-`app/android/local.properties` is machine-local and git-ignored. It must keep `flutter.sdk=<path>`;
-Gradle reads it in `settings.gradle.kts`.
+## Repository
 
-## Repository layout and Git
-- Single Git repository at the project root (`main` branch).
-- No nested repositories. `api/.git` was removed after confirming it had no commits.
-- Root `.gitignore` is the source of truth for secrets and generated output; `app/.gitignore`
-  and `api/.gitignore` add package-specific rules.
-- App identity: Dart package `tuklas_lokal`, Android `applicationId`/`namespace`
-  `ph.tuklaslokal.app`, display label "Tuklas Lokal".
-- Platform folders for iOS, Linux, macOS, web, and Windows were removed in Phase 0: the product
-  is Android-first. Re-add later only if a platform becomes an explicit target
-  (`flutter create --platforms=<name> .`).
+- Single root Git repository; no nested repositories.
+- App identity: Dart `tuklas_lokal`, Android `ph.tuklaslokal.app`, label "Tuklas Lokal".
+- Flutter has the four-destination shell, shared theme, Discover search with list/map views, Place
+  Details with a compact map, AI Identify, local Favorites, and local Compare. All planned MVP
+  destinations are functional.
+- Backend package: `api/src/api/`, entry point `api.main:app`.
+- Boundary artifact: `api/src/api/content/geo/tagaytay_city_boundary.geojson` with provenance in the
+  adjacent `.SOURCE.md`.
+- `.env` is git-ignored; `.env.example` is placeholder-only.
 
-## Backend setup commands
+## Backend setup
 
 ```bash
 cd api
-uv sync --locked                      # create/refresh .venv from uv.lock
-uv run uvicorn api.main:app --reload  # serve at http://127.0.0.1:8000
-curl http://127.0.0.1:8000/health      # {"status":"ok","service":"tuklas-lokal-api","version":"0.1.0"}
-uv run pytest                         # offline, credential-free tests
-curl 'http://127.0.0.1:8000/api/v1/places/search?name=Picnic%20Grove'
+uv sync --locked
+cp .env.example .env                 # fill keys locally; never commit
+uv run uvicorn api.main:app --reload # http://127.0.0.1:8000
+uv run pytest                        # 263 offline tests
+curl http://127.0.0.1:8000/health
+curl 'http://127.0.0.1:8000/api/v1/places/search?name=Picnic%20Grove&limit=10'
 ```
 
-The ASGI app lives in `api/src/api/main.py` and creates `app` through `create_app()`. The package
-layout decision is recorded in [`DECISIONS.md`](DECISIONS.md) D-016. `GET /health` only proves the
-API process is responding; it makes no provider calls, so it does not verify Geoapify, the vision
-AI provider, or internet access.
+`GEOAPIFY_PLACES_API_KEY` is required at startup. `GEOAPIFY_PLACE_DETAILS_API_KEY` is optional and
+falls back to the Places key. `GEOAPIFY_GEOCODING_API_KEY` is unused. `AI_API_KEY` is required for
+Identify; without it the endpoint returns `ai_error` while the rest of the backend still starts.
+`AI_MODEL` defaults to `gemini-3.5-flash-lite`.
 
-### Phase 1 foundation verification (2026-11-29)
+No linter/type checker is configured; `pyproject.toml` configures pytest only. Formatting is manual.
 
-| Check | Command | Result |
-|---|---|---|
-| Tests | `cd api && uv run pytest` | Verified — 5 passed |
-| Server starts | `uv run uvicorn api.main:app --host 127.0.0.1 --port 8000` | Verified — startup log, `Application startup complete` |
-| Health endpoint | `curl http://127.0.0.1:8000/health` | Verified — `200` with `{"status":"ok","service":"tuklas-lokal-api","version":"0.1.0"}` |
-| Unknown route | `GET /api/v1/nope` | Verified — FastAPI default `404` |
-| Shutdown | `SIGTERM` to the uvicorn process | Verified — lifespan shutdown log then `Application shutdown complete` |
+### Backend verification status
 
-No linter or type checker is configured yet: `ruff` was intentionally not added in this slice
-(it has no approved need yet). Formatting is left to the developer's editor for now.
+| Check | Result |
+|---|---|
+| Full test suite | **263 passed** offline on 2026-12-01 (latest observed run) |
+| Health and error envelope | Verified offline |
+| Tagaytay scope check | Verified offline; boundary loaded/validated |
+| Search contract and boundary filtering | Verified offline + live smoke passed 2026-12-01 |
+| Place Details contract and scope check | Verified offline + live smoke passed 2026-12-01 |
+| Nearby discovery | Implemented and tested, but **deferred** from submission |
+| AI identification | **Implemented; offline suite plus one live smoke** including image, AI, retrieval, ranking, and errors |
+| Live Geoapify Places Search | **Passed** 2026-12-01 (`Picnic Grove`, limit 3) |
+| Live Geoapify Place Details | **Passed** 2026-12-01 (first Search result) |
+| Live Gemini / Identify | **Passed** 2026-12-01 with a synthetic sign image; real-photo accuracy unverified |
+| CORS | **Not configured** |
 
-### Tagaytay boundary and scope verification (2026-11-29)
+The tests are deterministic, offline, and credential-free; no test opens a socket to Geoapify or
+Gemini.
 
-- Artifact: `api/src/api/content/geo/tagaytay_city_boundary.geojson` — OSM relation 1491134,
-  ODbL 1.0, 579 positions, retrieved 2026-11-29. Provenance: `tagaytay_city_boundary.SOURCE.md`
-  beside it; decision: D-013.
-- Loaded and validated once at startup (`Loaded boundary Tagaytay City ... points=579` in the log);
-  a missing or malformed file stops the process instead of silently marking everywhere out of scope.
-- `GET /api/v1/scope/check` verified with `curl`: Olivarez Plaza → `in_scope: true`; Alfonso town
-  centre → `in_scope: false`; latitude 999 → `422` `invalid_request` envelope.
-- Tests: `tests/test_geo.py` (predicate edge cases), `tests/test_scope.py` (artifact metadata plus
-  five independently geocoded landmarks), `tests/test_scope_api.py` (endpoint and envelope).
-- Landmark checks were validated against Nominatim on 2026-11-29; re-run them if the artifact is
-  replaced (procedure in `SOURCE.md`).
+### Live smoke observations (2026-12-01)
 
-### Place search, details, and nearby verification (2026-11-30)
+- Search for `Picnic Grove` with `limit=3` returned `200`, two normalized places, and
+  `area="Tagaytay City"`; both coordinates passed the local boundary check.
+- Place Details for the first Search result returned `200`, the same name/address, and null optional
+  website, opening-hours, and description fields.
+- Geoapify returned a different opaque provider id for that same Picnic Grove listing in Search and
+  Details. Flutter should use the id from the response currently being displayed and must not assume
+  Search-id equals Details-id until this identity behavior is settled.
+- Identify with a generated `PICNIC GROVE / TAGAYTAY CITY` sign returned `matched` for Picnic Grove.
+  No real Tagaytay photograph exists in the repository, so real-photo accuracy is still unverified.
 
-| Check | Command | Result |
-|---|---|---|
-| Tests | `cd api && uv run pytest` | Verified — 218 passed in 0.92s |
-| Endpoints (offline) | `TestClient` with an injected fake provider client | Verified — nearby, search (including every app category), and details: success, empty, validation, out-of-scope, radius/category filtering, quota, timeout, and provider-error paths |
-| Provider clients (offline) | `httpx.MockTransport` | Verified — request shape, parsing, 400/429/timeout/transport/malformed payload mapping for search and details |
-| Nearby distance/ordering | Service tests | Verified — haversine metres, nearest-first sorting, deterministic ties, exact-radius tolerance, invalid coordinates |
-| Live Geoapify search/details/nearby | `curl` with a real key | **Not run** — no live provider call was made in these slices |
+## Android-to-backend networking
 
-The suite remains deterministic, offline, and credential-free: `tests/conftest.py` sets an obvious
-placeholder Places key, and no test opens a socket to Geoapify.
+### Emulator
+
+Use `http://10.0.2.2:8000` from the Android emulator; it maps to the host's loopback. The backend
+command above binds `127.0.0.1`, which is sufficient for the emulator through that mapping.
+
+### Physical device
+
+Use the host computer's LAN address (for example `http://192.168.1.20:8000`) and ensure both devices
+are on the same network. Bind uvicorn beyond loopback explicitly:
+
+```bash
+cd api
+uv run uvicorn api.main:app --host 0.0.0.0 --port 8000
+```
+
+Allow the port through the host firewall and do not expose the service to the public internet. The
+`API_HOST`/`API_PORT` settings are declared, but the documented uvicorn command is what actually
+chooses the bind address.
+
+### Android configuration status
+
+1. **`INTERNET` permission:** present in `app/android/app/src/main/AndroidManifest.xml`, so debug and
+   release builds can access the network.
+2. **Cleartext HTTP:** the debug manifest sets `android:usesCleartextTraffic="true"` for local
+   development. Release builds do not inherit it, so local `http://` is development-only.
+3. **CORS:** no middleware exists. Native Android is not subject to browser CORS; add CORS only if a
+   Flutter-web/browser client is actually used.
+4. **Image/camera permissions:** `image_picker` 1.2.4 delegates to the system camera app and the
+   Android Photo Picker, so no `CAMERA` or storage permission is declared. The plugin requires
+   Android SDK 24+; the debug APK builds successfully with the project's Flutter defaults. Photos
+   are kept in the app cache only and are not persisted by Tuklas Lokal.
+5. **Location permissions:** `ACCESS_COARSE_LOCATION` and `ACCESS_FINE_LOCATION` are declared for
+   foreground-only distance display. No background location permission is declared. Android asks
+   at runtime only after the user taps Discover's location action; denial leaves search, maps,
+   details, Favorites, and Compare usable. Permanent denial and disabled services offer Android
+   settings actions. No position stream or background tracking is used.
+
+## Flutter setup
+
+```bash
+cd app
+flutter pub get
+flutter analyze
+flutter test
+```
+
+Current state: the four-destination shell, Discover name search with list/map views and opt-in
+distances, Place Details with a compact map and distance row, AI Identify (camera/gallery, preview,
+multipart upload, four outcome views), local Favorites, and local Compare exist. Favorites persist
+with `shared_preferences` on the device only. Compare selection is in-memory and resets when the app
+process ends. `geolocator` provides foreground-only current location; no permission is requested
+until the user chooses a location action, and map browsing never requests location. Run the
+emulator/default configuration with
+`flutter run --dart-define=GEOAPIFY_MAP_API_KEY=<public-map-key>`; for a physical device use:
+
+```bash
+flutter run \
+  --dart-define=BACKEND_BASE_URL=http://192.168.1.20:8000 \
+  --dart-define=GEOAPIFY_MAP_API_KEY=<public-map-key>
+```
+
+Replace the example with the host's LAN address and a separate public Geoapify map-tile key.
+Flutter tests are offline, use `MockClient`, inject an in-memory tile provider, and inject a fake
+location provider; no Geoapify, Gemini, GPS, or runtime permission request is made by the suite.
+
+Before running an Android build, install the Android SDK/platform tools and configure Flutter to use
+a compatible JDK (Android Studio's bundled JDK 17–21 is the intended path). Then run:
+
+```bash
+flutter doctor -v
+flutter build apk --debug
+```
+
+Record the actual result; do not assume the build passes.
 
 ## Environment variables
-- Backend template: `api/.env.example` (variable names and placeholders only, no realistic keys).
-- Local file: `cp api/.env.example api/.env` — `.env` is git-ignored and must never be committed.
-- Current variables: `APP_ENV`, `LOG_LEVEL`, `API_HOST`, `API_PORT`, `GEOAPIFY_PLACES_API_KEY`,
-  `GEOAPIFY_GEOCODING_API_KEY`, `GEOAPIFY_PLACE_DETAILS_API_KEY`, `AI_API_KEY`. The runtime settings
-  read all of them, but only `GEOAPIFY_PLACES_API_KEY` is enforced: the app **fails at startup**
-  when it is missing, because place search depends on it. `GEOAPIFY_PLACE_DETAILS_API_KEY` is used
-  for Place Details when set and otherwise falls back to the Places key; the Geocoding and AI keys
-  remain unused until their slices.
-- Settings are loaded once through `get_settings()` (`pydantic-settings`), from environment
-  variables with an optional local `.env`. Real environment variables win over `.env`. Credentials
-  use `SecretStr`, so logging the settings object cannot print a key.
-- **Resolved in Phase 1 (superseded note):** the old settings module declared
-  `places_api_key`/`geocoding_api_key`/`place_details_api_key`/`map_tiles_key` at `api/core/config.py`
-  and had no AI field. Settings now use the Geoapify/`AI_API_KEY` names above, omit `map_tiles_key`
-  (tiles are a client concern), and live at `api/src/api/core/config.py`.
-- Flutter has no env file. Client configuration uses `--dart-define`, for example
-  `BACKEND_BASE_URL` and a public `MAP_TILES_KEY`. Only the map-tile key is a credential, and it is
-  public by nature (see below); the backend base URL is not a secret.
 
-## Local backend access
-- Android emulator generally reaches the host machine through `10.0.2.2`; confirm the emulator type.
-- A physical device needs the host's LAN address and the same network; use a development-only
-  binding and understand the firewall/network exposure. Do not expose the backend publicly.
-- Expected base URLs once a route exists: `http://10.0.2.2:8000` (emulator),
-  `http://<host-lan-ip>:8000` (device), `http://127.0.0.1:8000` (desktop/tests).
+Backend template: `api/.env.example`.
 
-## External credentials
-Before configuring any provider:
-1. Check official current API docs.
-2. Verify the needed endpoints and model IDs (AI model availability is still provisional).
-3. Review terms, data retention, attribution, pricing, quotas, and free-tier limitations.
-4. Keep the mobile map key separate from backend keys and apply the restrictions Geoapify actually
-   supports (IP/referrer/origin). Geoapify documents **no** Android app-package restriction, so treat
-   the tile key as public and extractable rather than assuming app identity protects it.
-5. Keep backend-only credentials in `api/.env`.
-6. Configure budget alerts/quotas where supported.
-7. Never paste credentials into agent prompts or commit them.
+| Variable | Submission use |
+|---|---|
+| `APP_ENV`, `LOG_LEVEL` | Runtime configuration |
+| `API_HOST`, `API_PORT` | Declared settings; uvicorn bind is set by the command |
+| `GEOAPIFY_PLACES_API_KEY` | **Required** for search at startup |
+| `GEOAPIFY_PLACE_DETAILS_API_KEY` | Optional; falls back to Places key |
+| `GEOAPIFY_GEOCODING_API_KEY` | Unused/deferred |
+| `AI_API_KEY` | Gemini credential; required for Identify |
+| `AI_MODEL` | Gemini model; default `gemini-3.5-flash-lite` |
+| `AI_TIMEOUT_SECONDS` | Gemini request budget; default 30 |
+| `AI_MAX_IMAGE_BYTES` | Image byte cap; default 8 MiB |
+| `AI_MAX_IMAGE_PIXELS` | Decoded pixel cap; default 40 MP |
 
-Provider choice is **Accepted: Geoapify** (`docs/DECISIONS.md`, D-011). Tagaytay-only scope is
-**Accepted** (D-012) with an accepted boundary source (D-013); Places search (D-017), Place
-Details (D-019), and nearby discovery (D-020) are implemented. Geocoding and the AI provider/model
-(D-015) remain future slices.
+Flutter configuration uses `--dart-define` for the backend base URL (`BACKEND_BASE_URL`) and the
+separate public map-tile key (`GEOAPIFY_MAP_API_KEY`). The map key is public/extractable by design;
+never put a private Geoapify Places, Geocoding, or Gemini key in Flutter. A missing map key shows a
+configuration message in the map view and does not affect list search.
 
-### Geoapify specifics
-- Keys are not API-scoped: any project key works with any Geoapify API, so separate keys exist for
-  restrictions and rotation, not capability.
-- Documented key restrictions are allowed IP addresses, HTTP referrers, and allowed origins. There
-  is **no documented Android package restriction**, so the Flutter map-tile key cannot be bound to
-  the app and must be treated as public/extractable.
-- Free plan: 3,000 credits/day, up to 5 requests/second; keep `limit` small while testing.
-- Required attribution when data is shown: "© OpenStreetMap contributors" always; "Powered by
-  Geoapify" on the Free plan; "© OpenMapTiles" for styles other than `osm-carto`.
+## Manual live Identify smoke test
+
+Run this only with your own credentials. It sends the chosen image to Gemini and query text to
+Geoapify; do not use a private photo you are unwilling to upload.
+
+1. Put real values in `api/.env`:
+   ```dotenv
+   GEOAPIFY_PLACES_API_KEY=...
+   AI_API_KEY=...
+   AI_MODEL=gemini-3.5-flash-lite
+   ```
+2. Start the backend from `api/`:
+   ```bash
+   uv run uvicorn api.main:app --host 127.0.0.1 --port 8000
+   ```
+3. Confirm startup and basic provider access:
+   ```bash
+   curl -i http://127.0.0.1:8000/health
+   curl -i 'http://127.0.0.1:8000/api/v1/places/search?name=Picnic%20Grove&limit=3'
+   ```
+4. Send a clear Tagaytay place photo:
+   ```bash
+   curl -i -X POST http://127.0.0.1:8000/api/v1/identify \
+     -F 'image=@/absolute/path/to/photo.jpg'
+   ```
+5. Expected: HTTP 200 with `outcome` one of `matched`, `possible_matches`,
+   `insufficient_evidence`, or `no_matches`; matches contain only Geoapify-backed place fields and
+   deterministic reasons. No score or confidence is present.
+6. Check errors without exposing secrets:
+   - Corrupt/unsupported image → 422 `invalid_image`.
+   - Missing `AI_API_KEY` → 502 `ai_error`.
+   - Geoapify quota → 429 `quota_exceeded`; timeout → 504 `provider_timeout`; other provider failure
+     → 502 `provider_error`.
+7. Record the date, model, image type, HTTP status, and outcome. Do not paste keys or full image data
+   into logs, reports, or chat.
+
+A successful live request is **not** covered by automated tests; do not claim it until you observe
+the response yourself.
 
 ## Setup acceptance status
-- Flutter app resolves dependencies, analyzes cleanly, and passes its existing widget test: Verified
-  (see task report for command output).
-- Backend environment installs from `uv.lock` and imports FastAPI: Verified.
-- Backend server starts and serves a health check: Verified (2026-11-29, see Phase 1 table above).
-- Tagaytay boundary artifact exists with recorded provenance and the scope check classifies known
-  in-area and out-of-area landmarks correctly: Verified (2026-11-29).
-- Place search is bounded to Tagaytay, normalizes provider results, and handles provider failures:
-  Verified offline with tests (2026-11-30). A live Geoapify request is **not yet verified**.
-- Flutter app builds for Android: **Not yet** — blocked by missing Android SDK.
-- Git repository contains no credentials: Verified by ignore checks and inspection.
+
+- Backend installs from `uv.lock`: Verified previously.
+- Backend tests: **263 passed** on 2026-12-01.
+- Search, details, scope: Search and Details passed live smoke tests; scope enforcement is verified
+  offline and both live result coordinates passed the boundary check.
+- AI identification backend: **Implemented; 263 tests pass offline**. Live Gemini and Geoapify
+  Identify flow passed on 2026-12-01 with a synthetic sign image; real-photo accuracy is unverified.
+- Flutter screens: **shell, Discover name/category search with list/map and distance labels,
+  Place Details with map, Identify, Favorites, and Compare implemented** with 194 offline tests.
+  On-device map/tile and location/permission verification remains outstanding until a public map
+  key and a stable Android device are available.
+- Android build/run: **debug APK builds**; the Infinix Android 13 device disconnected before the
+  map build could be installed. No public map key was available during this run, so live tiles and
+  marker positions remain unverified.
+- Secrets in Git: no real keys observed in tracked files; `.env` remains ignored.

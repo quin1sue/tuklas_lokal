@@ -1,171 +1,179 @@
-# Tuklas Lokal — MVP Definition
+# Tuklas Lokal — Submission MVP
 
-## MVP objective
-Deliver a coherent Android-first application demonstrating the three product pillars — Identify,
-Discover, and Decide — for **Tagaytay City only**, using **Geoapify** as the place and geocoding
-provider behind our FastAPI backend. The MVP should be achievable as a class project and should not
-require public hosting, user accounts, or a backend database.
+**Status:** Frozen 2026-12-01, amended 2026-12-03 for map/list discovery, the Details map, and
+foreground location/distance. See [`PRD.md`](PRD.md) for product requirements,
+[`ROADMAP.md`](ROADMAP.md) for order, D-021 for the scope freeze, D-027 for maps, and D-029 in
+[`DECISIONS.md`](DECISIONS.md) for location/distance.
 
-Geographic scope is a functional requirement, not a preference: every discovery/search/detail path
-is bounded to the supported Tagaytay area and the backend enforces it (see [`ARCHITECTURE.md`](ARCHITECTURE.md)
-and [`PRD.md`](PRD.md) §7).
+## Objective
 
-## In-scope MVP features
+Deliver a demonstrable Android-first app for **Tagaytay City only**, backed by a local FastAPI
+service. The mandatory centerpiece is AI photo identification. Search, place details, local
+Favorites, local Compare, and map/list discovery complete the demo. There are no accounts, database,
+cloud sync, nearby discovery UI, geocoding, routing, or recommendation engine.
 
-### A. App shell and navigation
-- App branding and basic onboarding/permission explanation.
-- Main navigation for Discover, Identify/Scanner, and Compare (Compare may be a destination or accessible action).
-- Responsive layouts for common Android phone sizes.
-- Consistent loading, error, empty, and permission states.
+The backend is authoritative for the Tagaytay boundary and for all place facts. Gemini supplies
+image clues only. Geoapify supplies candidate/place records.
 
-### B. Location
-- Request foreground location only when a feature needs it.
-- Explain why location is requested.
-- Current-location nearby search, intersected with the Tagaytay City area. Backend endpoint and
-  local radius/distance rules are implemented; Flutter UI is pending.
-- Manual area fallback when permission is denied, GPS is unavailable, or the user wants another part
-  of the city. Fallback options must be in-scope (e.g. supported Tagaytay areas/landmarks), not an
-  arbitrary nationwide address search.
-- Radius presets (suggested: 1, 3, 5, 10 km; validate UI). The backend accepts 100–10,000 m. A
-  radius is a search aid, never treated as the city boundary.
-- Avoid background location.
+## Priority classes
 
-### C. Discover
-- Nearby places feed, limited to the Tagaytay area.
-- Search by name/text, scoped to Tagaytay.
-- Browse a modest category list (initial candidates: food, cafes, nature, scenic spots, shopping, attractions, study spots, hangout), mapped to Geoapify category keys.
-- Map/list toggle.
-- Basic category and radius filters; provider-supported attribute filters (Geoapify conditions) only where verified useful.
-- Open place detail.
-- Interest preferences stored locally and used in deterministic ranking.
-- Featured/Hidden Gems section powered by independent curated JSON content if time permits.
-- Clear indication of provider vs curated content.
-- Out-of-scope results and queries handled explicitly (not reported as "no places exist").
+### Mandatory submission requirements
 
-### D. Place detail
-- Name, category, address, coordinates/map placement where provided.
-- Opening-hours text and website when the provider supplies them. No open/closed status is derived
-  from the text.
-- Contact details remain **Pending**: the provider documents a `contact` group but not its inner key
-  names, so phone/email fields are not exposed until they are verified.
-- Provider attribution ("© OpenStreetMap contributors" and Geoapify credit on the Free plan).
-- Ratings, rating counts, price level, and user reviews are **out of MVP scope**: Geoapify's current
-  Places/Place Details reference does not document them, and they must not be invented,
-  approximated from other signals, or stubbed with fake values.
-- Place photos are not part of the MVP unless a verified provider field or an app-owned curated
-  image is available (curated images must be licensed and labelled).
-- Save favorite locally.
-- Add/remove from Compare.
-- Missing fields handled gracefully.
+- **A. AI identification**
+  - Camera capture and gallery selection.
+  - Preview, retake, and replace before upload.
+  - Upload to FastAPI.
+  - Gemini clue extraction, schema-validated by the backend.
+  - Geoapify candidate retrieval, bounded to Tagaytay.
+  - Local boundary filtering and simple deterministic ranking.
+  - Candidate results, plus honest insufficient-evidence, no-match, loading, and error states.
+  - No AI-invented place facts and no unsupported confidence percentages.
 
-### E. Identify — AI place scanner
-- Capture photo or select from gallery.
-- Show consent/notice that photo is sent to external AI for analysis.
-- Optional location context; manual area fallback.
-- Backend image clue extraction using vision AI.
-- Search real Geoapify listings using clues, bounded to the Tagaytay area.
-- Deterministic candidate scoring/ranking.
-- Display likely candidate(s) with match explanation/uncertainty.
-- No-match state and retry.
-- Open result detail.
-- Never fabricate address, coordinates, rating, hours, or listing.
+- **B. Discover/search**
+  - Name search through `GET /api/v1/places/search`.
+  - Browse the eight existing app categories with an All option. Categories are static app-owned
+    values; selecting one searches immediately, and a text query can be combined with it. Clearing
+    text keeps the category, All removes the restriction, and All with empty text returns to the
+    initial prompt rather than requesting every place.
+  - List and interactive map views of the same results; open reusable place details.
+  - Map markers use provider coordinates, fit the camera to available results, and show a selected
+    place card. Map/List switching preserves the query and results.
+  - Opt-in foreground location may show straight-line distances on results. It is not sent to the
+    search endpoint, does not order results, and is never required. No nearby endpoint is used;
+    there is no radius control, routing, or geocoding in the submission.
 
-### F. Decide — Compare
-- Compare 2–3 places (default proposal; confirm in UI task).
-- Comparison view for fields available across selected candidates: name, category, address, distance,
-  opening hours/status, contact/website, provider conditions, and curated tags.
-- Add/remove candidates.
-- Handle missing data.
-- Comparison is based on factual provider fields and local curated metadata; no AI-generated scores in initial MVP. Ratings/price fields are omitted while the provider does not supply them.
+- **C. Place details**
+  - `GET /api/v1/places/{provider_place_id}`.
+  - Display only fields the backend supplies; missing optional fields are honest.
+  - Display a compact location map centered on provider coordinates and a straight-line distance
+    when shared location is available.
+  - Display OSM/Geoapify attribution for place data and map tiles.
 
-### G. Local personalization
-- Interests/preferences.
-- Favorites.
-- Persistence on device.
-- No account or cloud sync.
-- Collections, visited history, and recently viewed are optional and may be deferred if schedule is tight; do not add database to support them.
+- **D. Favorites — local only**
+  - Add/remove and view saved places.
+  - Persist on the device.
+  - No backend, account, or cloud sync.
 
-### H. Backend
-- FastAPI local backend.
-- Health endpoint.
-- Typed/validated, app-owned request and response contracts (no raw provider JSON to the client).
-- Vision AI integration (provider/model `Pending`).
-- Geoapify integration: Places search, Geocoding, Place Details.
-- Tagaytay geographic enforcement: origin validation and per-result point-in-polygon filtering.
-- Scanner orchestration and matching/ranking logic.
-- Curated JSON content endpoint if curated discovery is in MVP.
-- Configuration through environment variables; private keys backend-only.
-- Friendly, structured errors with stable codes.
-- No database.
-- No public deployment.
+- **E. Compare — local only**
+  - Select up to three unique places from Discover, Identify, or Favorites.
+  - Share the selection, Details cache, and current-location distance across tabs for the app
+    session only.
+  - Show empty, one-place, two-place, and three-place states; link the empty state to Discover.
+  - Compare only backend-available fields and straight-line distance; show missing values honestly.
+  - No comparison API, database, or persistence.
 
-## MVP exclusions
-- Nationwide or multi-city place coverage; any location search outside Tagaytay City.
-- Ratings, rating counts, price levels, user reviews, and provider photos (not supplied by the
-  selected provider's documented place APIs).
-- Authentication/accounts.
-- Cloud synchronization.
-- Social features and public community submissions.
-- Public reviews authored by app users.
-- Moderation system.
-- User profiles.
-- Business-owner/admin portals.
-- PostgreSQL, backend SQLite, ORM, migrations.
-- Offline maps or guaranteed offline search.
-- Turn-by-turn navigation.
-- Events feed.
-- Discovery Trails unless required for curated demo and scoped separately.
-- Exploration challenges/gamification.
-- Natural-language search (post-MVP unless core scanner/discovery are stable).
-- Complex recommendation ML.
-- AI-generated place descriptions from provider content.
-- iOS polish or release deployment.
-- Docker unless later justified.
+- **Cross-cutting**
+  - Backend validation, Tagaytay enforcement, normalized contracts, provider error handling,
+    attribution, and offline tests.
 
-## MVP acceptance checklist
-### Discover
-- [ ] User can launch app and enter Discover.
-- [ ] User can search nearby based on permitted location.
-- [ ] User can browse by category.
-- [ ] User can search by place name/text.
-- [ ] User can toggle map/list.
-- [ ] User can use filters and radius.
-- [ ] User can open a place detail.
-- [ ] Denied location has a usable manual-location fallback inside Tagaytay.
-- [ ] Out-of-scope origins/queries return an explicit, user-readable scope message.
-- [ ] Places outside the supported Tagaytay area never reach the client via nearby, search, or identify.
+### Important but time-dependent
 
-### Identify
-- [ ] User can take or choose a photo.
-- [ ] Photo-processing notice is presented.
-- [ ] Backend receives image and optional location context.
-- [ ] AI response is schema-validated.
-- [ ] Provider candidates are searched.
-- [ ] Candidates are ranked by tested deterministic logic.
-- [ ] Low-confidence/no-match results are handled honestly.
-- [ ] User can open a candidate detail.
+These improve the demo but must not displace the mandatory flows:
+- Additional permission-recovery and GPS-accuracy polish on a physical device.
+- Showing a short, factual match reason for AI candidates.
+- Supporting three comparison items rather than two.
+- Extra polish for image preview, retry, and empty/error states.
+- Accessibility polish and a rehearsed demo script.
 
-### Decide
-- [ ] User can add places to comparison.
-- [ ] User can compare at least two; up to three if design supports it.
-- [ ] User can remove comparison items.
-- [ ] Missing data is clearly shown.
-- [ ] Comparison claims are grounded in available data.
+If time runs short, cut polish and breadth before cutting A–E.
 
-### Personalization
-- [ ] User can select interests.
-- [ ] Interests persist across app restart.
-- [ ] User can favorite a place.
-- [ ] Favorites persist across app restart.
-- [ ] No account is required.
+### Deferred / out of scope
 
-### Reliability/security
-- [ ] API keys are not committed.
-- [ ] Backend secret keys are not embedded in Flutter; the public tile key is separate and documented as extractable.
-- [ ] API failure states are handled.
-- [ ] Provider attribution (OpenStreetMap, Geoapify) is displayed where place/map data appears.
-- [ ] No unverified claim that a feature works; tested flows documented.
-- [ ] Project builds and test checks pass for implemented slices.
+- Routing, turn-by-turn navigation, route calculation, geocoding, and location-based search
+  ordering.
+- Nearby discovery as a product surface. The existing code is **implemented but deferred**; no UI,
+  no new work, and no milestone.
+- Geocoding, address search, manual location search, radius/distance filters.
+- Interest preferences, recommendation engine, curated Featured/Hidden Gems.
+- Favorites/Compare backends.
+- Authentication, accounts, database, cloud persistence.
+- Pagination, caching, rate-limiting infrastructure.
+- Reviews, ratings, price levels, user photos, provider photos.
+- AI chat, multi-agent workflows, fine-tuning, complex ranking.
+- Public hosting, iOS/web polish.
 
-## Recommended MVP ordering
-See `ROADMAP.md`. Do not attempt to build every section in parallel.
+## Backend status — verified against code on 2026-12-01
+
+| Capability | Status | Evidence / limitation |
+|---|---|---|
+| FastAPI foundation, settings, logging, error envelope | **Verified offline** | App creates, health route exists, tests pass |
+| Tagaytay boundary + `GET /api/v1/scope/check` | **Verified offline** | Checked-in OSM polygon, point-in-polygon, tests |
+| `GET /api/v1/places/search` | **Verified offline + live smoke** | Name/category search, boundary enforcement, normalized results, and errors; live `Picnic Grove` request passed |
+| `GET /api/v1/places/{provider_place_id}` | **Verified offline + live smoke** | Provider-id details, boundary check, normalized fields, and errors; live Details request passed |
+| `GET /api/v1/discover/nearby` | **Implemented, deferred** | Code and tests exist, but it is outside the submission and must not be extended |
+| `POST /api/v1/identify` + AI workflow | **Implemented; offline suite + live smoke** | Image validation, Gemini clue schema/client, bounded Geoapify retrieval, deterministic ranking, and errors; live smoke used a synthetic sign image, so real-photo accuracy is unverified |
+| CORS middleware | **Not configured** | Native Android does not require CORS; needed only for a browser/Flutter-web client |
+| Android local-network readiness | **Configured; device run unverified** | `INTERNET` is in the main manifest; debug permits local cleartext HTTP and release does not; see setup |
+
+The backend test suite is **263 passed** offline as of 2026-12-01. It covers search, details, scope,
+AI image validation, Gemini output parsing and failures, candidate retrieval/ranking, Identify API
+outcomes, nearby (deferred), categories, and provider errors. Separately, one live Identify smoke
+test passed with real Gemini and Geoapify credentials on 2026-12-01 using a synthetic sign image;
+real-photo accuracy remains unverified.
+
+## Acceptance checklist
+
+### AI identification — mandatory
+- [ ] User can take a photo. (Flutter pending)
+- [ ] User can select a gallery image. (Flutter pending)
+- [ ] User can preview and retake/replace the image. (Flutter pending)
+- [ ] Upload disclosure is shown. (Flutter pending)
+- [x] Backend accepts a validated image and calls Gemini. (offline suite; live smoke passed)
+- [x] Gemini output is validated; no place facts are accepted from it.
+- [x] Geoapify candidates are bounded to Tagaytay and locally filtered.
+- [x] Candidates are deterministically ranked.
+- [x] Matched, possible-match, insufficient-evidence, and no-match states are honest.
+- [ ] Loading, upload, AI, provider, and timeout failures have retry/error UI. (Flutter pending)
+- [x] Candidate details use provider-backed fields only.
+- [x] Live Gemini + Geoapify smoke test. (synthetic sign image on 2026-12-01; real-photo accuracy pending)
+
+### Discover and details — mandatory
+- [x] User can search by name. (Flutter Search slice; offline tests pass)
+- [x] User can browse all eight categories with All selected by default. Category selection,
+  category+text search, clearing text while keeping the category, and returning to All are tested
+  offline.
+- [x] Results appear in a list. (Flutter Search slice)
+- [x] Results appear on a map with provider coordinates, marker selection, and preserved List state.
+  (offline tests; live tiles pending a public map key)
+- [x] User can open a reusable Place Details screen.
+- [x] Optional location shows straight-line distances on results without changing search; search
+  still works when location is denied. (offline tests; device prompts pending)
+- [x] Details show only supplied fields, a compact location map, straight-line distance, and provider
+  attribution.
+- [x] Search empty, network, timeout, quota, and provider-error states are handled. (Flutter Search slice; other flows pending)
+
+### Favorites and Compare — mandatory, local only
+- [x] User can add/remove a favorite.
+- [x] Saved favorites are viewable and persist across restart.
+- [x] User can add/remove 2–3 comparison items.
+- [x] Comparison uses available fields only and marks missing data.
+- [x] No Favorites or Compare backend is used.
+- [x] Compare shows a straight-line Distance row when location is available and an honest fallback
+  otherwise.
+
+### Device location and distance — mandatory
+- [x] Location permission is requested only after an explicit Discover action.
+- [x] Denied, permanently denied, services-disabled, requesting, unavailable, and error states are
+  distinct.
+- [x] Only foreground coarse/fine location permissions are declared; no background tracking.
+- [x] Device and destination coordinates are validated before distance calculation.
+- [x] Straight-line meters/kilometers display consistently in Discover, Details, and Compare.
+- [ ] Real permission prompts, GPS accuracy, and distances verified on an Android device.
+
+### Reliability and security
+- [ ] No API key is committed or embedded in Flutter.
+- [ ] Backend and AI keys remain in local environment configuration.
+- [ ] Tagaytay remains backend-authoritative.
+- [ ] Attribution is displayed where place data appears.
+- [ ] Default tests are offline and credential-free.
+- [ ] Android demo runs on an emulator or device.
+- [ ] Claims in the presentation match verified results; unverified paths are labelled.
+
+## Definition of done
+
+The submission is done when the mandatory A–E flows work end-to-end in a stable Android demo, the
+AI path uses Gemini plus Geoapify without inventing place facts, local Favorites and Compare survive
+normal use, the Tagaytay boundary is enforced by the backend, and the documented setup/tests match
+the code. The backend Search, Details, and Identify plumbing are live-verified, and Flutter name
+search is implemented. The remaining Flutter flows, Android device run, and a real-photo Identify
+accuracy test are still required and must not be described as complete.

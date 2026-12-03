@@ -18,11 +18,12 @@ from api.content.loader import load_boundary
 from api.core.config import get_settings
 from api.core.errors import register_exception_handlers
 from api.core.logging import configure_logging
+from api.integrations.gemini import GeminiClueClient
 from api.integrations.geoapify import (
     GeoapifyPlacesClient,
     create_places_http_client,
 )
-from api.routers import discover, health, places, scope
+from api.routers import discover, health, identify, places, scope
 
 logger = logging.getLogger(__name__)
 
@@ -63,9 +64,27 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         places_key.get_secret_value(),
         place_details_api_key=details_key_value or None,
     )
+
+    ai_key = settings.ai_api_key
+    ai_key_value = ai_key.get_secret_value().strip() if ai_key is not None else ""
+    clue_client: GeminiClueClient | None = None
+    if ai_key_value:
+        clue_client = GeminiClueClient(
+            api_key=ai_key_value,
+            model=settings.ai_model,
+            timeout_seconds=settings.ai_timeout_seconds,
+        )
+    else:
+        logger.warning(
+            "AI_API_KEY is not set; /api/v1/identify will return ai_error until configured"
+        )
+    app.state.clue_client = clue_client
+
     try:
         yield
     finally:
+        if clue_client is not None:
+            await clue_client.aclose()
         await http_client.aclose()
         logger.info("Stopping %s", SERVICE_NAME)
 
@@ -89,6 +108,7 @@ def create_app() -> FastAPI:
     app.include_router(scope.router)
     app.include_router(places.router)
     app.include_router(discover.router)
+    app.include_router(identify.router)
     return app
 
 

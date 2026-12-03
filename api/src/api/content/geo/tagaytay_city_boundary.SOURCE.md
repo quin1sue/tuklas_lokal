@@ -39,8 +39,8 @@ bounding box Nominatim reports for the same relation.
   municipal boundary exactly; it may lag real-world boundary changes. Re-verify before relying on it
   for anything beyond this class project.
 - This is the boundary used for **our** decisions. Geoapify's data is also OSM-derived, which keeps
-  the two consistent, but provider-side filtering is not implemented yet, so the backend check is the
-  only enforcement today.
+  the two consistent. Provider-side filtering was subsequently implemented as a polygon filter, but
+  the backend check remains the authoritative rule; the provider filter is only an optimization.
 - The `ref` tag is reproduced from OSM, not confirmed as a PSGC code.
 - Scope decisions are made on the WGS84 coordinates as stored; no projected coordinate system,
   geodesic buffer, or antimeridian handling is applied.

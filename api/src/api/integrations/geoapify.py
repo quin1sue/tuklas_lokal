@@ -227,7 +227,7 @@ class GeoapifyPlacesClient:
         try:
             response = await self._http.post(
                 PLACES_PATH,
-                params={"apiKey": self._api_key},
+                headers={"x-api-key": self._api_key},
                 json=body,
             )
         except httpx.TimeoutException as exc:
@@ -279,10 +279,8 @@ class GeoapifyPlacesClient:
         try:
             response = await self._http.get(
                 PLACE_DETAILS_PATH,
-                params={
-                    "id": provider_place_id,
-                    "apiKey": self._place_details_api_key,
-                },
+                params={"id": provider_place_id},
+                headers={"x-api-key": self._place_details_api_key},
             )
         except httpx.TimeoutException as exc:
             logger.warning("Geoapify Place Details timed out")

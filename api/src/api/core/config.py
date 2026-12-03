@@ -4,8 +4,9 @@ Precedence follows ``pydantic-settings``: real environment variables win over ``
 Provider credentials are declared here but enforced in the integration that uses them: the lifespan
 requires ``GEOAPIFY_PLACES_API_KEY`` because place search cannot work without it. Place Details
 uses ``GEOAPIFY_PLACE_DETAILS_API_KEY`` when it is set and otherwise falls back to the Places key,
-because a Geoapify project key works across its APIs. Geocoding and AI keys stay optional until
-their slices.
+because a Geoapify project key works across its APIs. Geocoding stays deferred. ``AI_API_KEY`` is
+required for the Identify endpoint, but its absence does not prevent the rest of the local backend
+from starting; Identify returns an explicit ``ai_error`` until it is configured.
 """
 
 from functools import lru_cache
@@ -40,6 +41,13 @@ class Settings(BaseSettings):
     geoapify_geocoding_api_key: SecretStr | None = None
     geoapify_place_details_api_key: SecretStr | None = None
     ai_api_key: SecretStr | None = None
+
+    # Gemini image-clue extraction. The model is configurable so it can be changed without touching
+    # code; the default is the low-cost, image-capable Flash-Lite model verified on 2026-12-01.
+    ai_model: str = "gemini-3.5-flash-lite"
+    ai_timeout_seconds: float = 30.0
+    ai_max_image_bytes: int = 8 * 1024 * 1024
+    ai_max_image_pixels: int = 40_000_000
 
 
 @lru_cache

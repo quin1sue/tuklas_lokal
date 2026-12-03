@@ -1,139 +1,155 @@
-# Roadmap — Vertical Slices
+# Roadmap — Two-Day Submission
 
-Build in small, demonstrable increments. Each slice should have an observable result, acceptance criteria, tests where practical, and a brief learning checkpoint.
+**Status:** Updated 2026-12-03. This is a deadline-oriented order, not the original full-product
+roadmap. Scope is in [`MVP.md`](MVP.md) and [`PRD.md`](PRD.md); D-021 records the scope freeze,
+D-027 reintroduces map/list discovery, and D-029 adds foreground location/distance.
 
-## Phase 0 — Project decisions and environment
-- Confirm Flutter/Dart versions and Android development environment.
-- Confirm backend Python version and package manager.
-- **Select provider: Geoapify** (Places, Geocoding, Place Details, map tiles) and record its verified
-  capabilities, credits, and attribution obligations.
-- Fix geographic scope to **Tagaytay City** and record the enforcement rule.
-- Align PRD, architecture, stack, MVP, decision log, and root/subproject `AGENTS.md`.
-- Create repository, docs, and `.gitignore`; create basic app and backend skeleton only when ready.
+Work in small vertical slices. The AI identification path is the highest priority. Do not start a
+new feature while a mandatory flow is incomplete. Do not schedule deferred features as milestones.
 
-**Exit:** App and backend run locally; no secrets committed; provider and scope decisions are
-documented and internally consistent.
+## 1. Documentation and scope freeze — in progress / mostly done
 
-## Phase 1 — App shell (vertical slice)
-- Flutter app starts.
-- Theme/branding baseline.
-- Main navigation.
-- Placeholder feature destinations with minimal useful layout.
-- Backend health endpoint and client connectivity.
-- Backend settings module reconciled with `.env.example` (Geoapify key names, AI key, no tile key).
+- Freeze the submission MVP across PRD, MVP, architecture, decisions, setup, stack, README, feature
+  catalog, AI scanner, and AGENTS files.
+- Preserve stable completed code and historical decisions.
+- Mark nearby discovery as implemented-but-deferred, not as a submission feature.
+- Record AI identification as mandatory and the next backend priority.
 
-**Exit:** User can launch app, navigate, and see backend connectivity status.
+**Exit:** Every specification describes the same reduced scope and the same backend status.
 
-## Phase 2 — Place search foundation
-- ~~Geoapify provider client (async HTTP, timeouts, error translation).~~ Done 2026-11-30.
-- ~~Typed, app-owned place-search contract.~~ Done.
-- ~~Search by name/category, mapped from app categories to Geoapify category keys.~~ Done
-  (`GET /api/v1/places/search`, D-017, D-018).
-- ~~Verify and refine the mapping against Geoapify's published category enum.~~ Done 2026-11-30
-  (D-018): added food courts, everyday/souvenir shopping, and OSM-tagged attractions; separated
-  cultural attractions from social hangouts.
-- Display results in a basic list. **Pending** (Flutter slice).
-- ~~Backend error/empty handling, including provider failure and quota errors.~~ Done; client
-  loading/error UI still Pending.
+## 2. AI identification backend — implemented, synthetic-image live smoke passed
 
-**Exit:** Backend search path is complete and offline-tested. The phase is not finished until the
-app displays results with loading/empty/error states against the real backend.
+- [x] Verify the maintained Gemini SDK, image input, structured output, and a suitable model.
+- [x] Add a thin Gemini client, validated clue schema, and configurable model.
+- [x] Add `POST /api/v1/identify` with decoded-image validation and upload limits.
+- [x] Reuse the existing Geoapify search client and Tagaytay boundary.
+- [x] Add deterministic candidate matching and outcomes: matched, possible matches, insufficient
+  evidence, no matches.
+- [x] Map `invalid_image`, `ai_error`, provider timeout/quota, and malformed output to the existing
+  error contract.
+- [x] Add offline tests with fake Gemini and Geoapify clients; no live calls in the default suite.
+- [x] Run one controlled live smoke test with real credentials. (synthetic sign image, 2026-12-01)
 
-## Phase 3 — Place details
-- ~~Detail contract, provider retrieval, normalized response, and backend scope enforcement.~~ Done
-  2026-11-30 (`GET /api/v1/places/{provider_place_id}`, D-019).
-- Detail screen. **Pending** (Flutter slice).
-- Attribution. Backend supplies it; display **Pending** (Flutter slice).
-- Add to comparison action. **Pending** (Flutter slice).
-- ~~Test unavailable fields and provider errors.~~ Done offline (provider, service, and API tests).
+**Exit:** Offline flow and the live SDK/provider plumbing are verified. A real-photo accuracy test
+remains outstanding before claiming production-level verification.
 
-**Exit:** A user opens a search result and sees a valid provider-backed detail. Backend half is
-complete; the phase finishes when Flutter renders the detail screen.
+## 3. Backend integration readiness — partially complete
 
-## Phase 3.5 — Tagaytay boundary enforcement (can precede or fold into Phase 2/4)
-- ~~Obtain and check in a sourced Tagaytay boundary GeoJSON with provenance notes.~~ Done
-  2026-11-29 (OSM relation 1491134, D-013).
-- ~~Point-in-polygon utility plus unit tests with known in/out test points.~~ Done.
-- ~~Backend rejects out-of-scope coordinates with an explicit error code.~~ Done
-  (`services.scope.ensure_in_scope`, `out_of_scope`); result filtering lands with search.
-- ~~Provider-side spatial filter added as an optimization.~~ Done 2026-11-30: search posts the
-  boundary as an inline polygon filter (D-017); local point-in-polygon remains authoritative.
+- Freeze the Search and Details contracts already implemented; do not redesign them.
+- Confirm the AI request/response contract and keep it app-owned.
+- Add CORS only if a browser/Flutter-web client will call the backend; native Android does not need
+  it.
+- For Android: ensure `INTERNET` permission is present in the release manifest, configure local
+  cleartext HTTP for development, document emulator `10.0.2.2` and physical-device LAN addresses,
+  and bind the local server appropriately.
+- Live Search and Place Details passed on 2026-12-01. Use the provider id from the active response
+  rather than assuming Search and Details ids are identical.
 
-**Exit:** Partially met: `GET /api/v1/scope/check` reports in/out of area explicitly,
-`GET /api/v1/places/search` rejects out-of-scope origins and filters every provider result, and
-`GET /api/v1/discover/nearby` validates both origin and returned places (D-020). Identify does not
-exist yet, so its exit criteria remain open.
+**Exit:** Flutter has stable URLs, payloads, error codes, and a reachable backend on the target
+Android environment.
 
-## Phase 4 — Nearby Discover
-- ~~Backend nearby search bounded to Tagaytay, with local radius enforcement and nearest-first
-  distance ordering.~~ Done 2026-11-30 (`GET /api/v1/discover/nearby`, D-020).
-- ~~Backend optional category filter reusing the verified app-category mapping.~~ Done.
-- Foreground location permission. **Pending** (Flutter slice).
-- Radius selection UI using the backend’s 100–10,000 m range, default 1,000 m. **Pending** (Flutter
-  slice).
-- Category browse UI. **Pending** (Flutter slice).
-- Map/list view with a client-side public tile key and required attribution. **Pending**.
-- Manual area fallback restricted to supported Tagaytay areas. **Pending**.
+## 4. Flutter foundation and navigation — partially complete
 
-**Exit:** Backend half is complete: the endpoint validates origin and places, enforces radius,
-category, distance, and ordering locally. The phase finishes when Flutter provides location/manual
-origin, radius/category controls, and map/list presentation.
+Current state: the four-destination shell, shared theme, Discover search, Place Details, Identify,
+local Favorites, local Compare, map/list discovery, and foreground location/distance exist.
 
-## Phase 5 — Local preferences
-- Interest selection.
-- Persist interests on device.
-- Deterministic ranking/reordering using selected interests and supported fields.
-- Favorites persistence.
+- [x] Replace the scaffold with a theme and the Discover Search screen.
+- [x] Add the four-destination navigation shell: Discover, Identify, Favorites, Compare.
+  All four destinations are functional.
+- [x] Add a reusable Place Details route opened from Discover and reused by Identify and Favorites.
+- [x] Add a thin Search API client with base URL configuration, timeouts, error mapping, and models.
+- [x] Add Search loading, empty, error/retry, validation, and attribution states.
+- [x] Extract shared state widgets when a second screen needs them.
+- Keep state management minimal; add a package only when justified and approved.
 
-**Exit:** Interests and favorites survive app restart and affect app experience.
+**Exit:** App launches, navigates, and can call `/health`/search against the local backend.
 
-## Phase 6 — Compare
-- Add/remove compare candidates.
-- Limit to 2–3.
-- Side-by-side fields.
-- Missing-data handling and truthful comparison highlights.
+## 5. AI image input, upload, and results — implemented offline, on-device demo pending
 
-**Exit:** User can compare selected places and understand differences.
+- [x] Add camera/gallery support with preview, retake, and replace.
+- [x] Explain external AI processing.
+- [x] Upload to `POST /api/v1/identify` as multipart field `image`.
+- [x] Render matched, possible-match, insufficient-evidence, and no-match outcomes.
+- [x] Handle upload/AI/provider timeouts and retry.
+- [x] Open candidate details.
 
-## Phase 7 — AI Scanner (vertical slice)
-- Verify AI provider/model capabilities before wiring it in (D-015).
-- Image picker/camera.
-- Upload notice.
-- Backend image upload endpoint.
-- Vision-model clue extraction.
-- Geoapify place search bounded to Tagaytay.
-- Candidate ranking.
-- Confidence/no-match policy.
-- Candidate result UI.
-- Tests with mocked AI/provider clients.
+**Exit:** End-to-end photo identification demo works on Android, including failure states.
+Automated offline tests pass; a real Tagaytay photo on a device/emulator has not been run.
 
-**Exit:** End-to-end photo identification demo works with failure/uncertainty paths.
+## 6. Discovery/search, map, and details — implemented
 
-## Phase 8 — Curated discovery (time permitting)
-- Curated JSON schema and sample data independently sourced/created.
-- Featured/Hidden Gems endpoint.
-- UI section.
-- Editorial labels and data source handling.
+- [x] Name search field and submit flow. (Debounce is not needed for explicit submission.)
+- [x] All + eight category chips, horizontally scrollable and responsive on narrow screens.
+- [x] Category-only and category+name searches; changing category replaces stale requests, clearing
+  text keeps the category, and All removes the category restriction.
+- [x] List results with loading/empty/error states.
+- [x] List/Map toggle preserving query/results, provider-coordinate markers, camera fit, marker
+  selection, compact card, invalid-coordinate/missing-key/tile-error states, and map attribution.
+- [x] Compact Details map centered on provider coordinates.
+- [x] Reusable details screen with optional fields and attribution.
+- [x] Local favorite/compare actions from results (list and candidate cards); Details actions.
 
-**Exit:** Curated items render and can link to valid place details where appropriate.
+## 6a. Foreground location and distance — implemented
 
-## Phase 9 — Stabilization and presentation
-- Accessibility and UI polish.
-- Error states.
-- API quota and cost safeguards.
-- Demo script and test checklist.
-- Verify Android build.
-- Document setup, environment, limitations, and known issues.
+- [x] Explicit Discover action; no launch-time permission request.
+- [x] Foreground permission, permanent denial, disabled services, requesting, unavailable, and error
+  states; retry and Android settings actions.
+- [x] One-shot high-accuracy position with no streams, background permission, history, or persistence.
+- [x] Shared WGS84 validation and tested haversine meters.
+- [x] Meters below 1 km and kilometers at/above 1 km, consistently formatted.
+- [x] Distances in Discover cards, Place Details, and Compare; honest fallback when unavailable.
+- [ ] Verify permission prompts, GPS accuracy, and distance values on Android.
 
-## Post-MVP backlog (not to implement unless approved)
-- Additional cities (requires a new boundary, scope rules, and product decision).
-- Ratings/reviews/photos if a provider that supplies them is ever adopted.
-- Natural-language discovery query.
-- Discovery Trails.
-- Events.
-- Community submissions/reviews/tips.
-- Collections beyond basic local favorites.
-- Visited/recent history.
-- Offline features.
-- Challenges/gamification.
-- Additional platforms.
+Search ordering, nearby/radius behavior, routing, and navigation remain deferred.
+
+**Exit:** A user can find a place by name or category and open provider-backed details or its map
+location. Automated map tests pass; live tiles/device positions await a public map key.
+
+## 7. Local Favorites — implemented
+
+- [x] Add/remove favorite from results and Identify candidates.
+- [x] Favorites list screen with loading, empty, error/retry, and remove states.
+- [x] Device persistence with `shared_preferences` and restart behavior.
+- [x] Corrupt-store and invalid-record fallback.
+- [x] No backend.
+
+**Exit:** Favorites persist locally and can reopen details. Automated offline tests pass; on-device
+restart verification remains outstanding.
+
+## 8. Local Compare — implemented
+
+- [x] Add/remove places from Discover, Identify, and Favorites, with a three-place maximum,
+  duplicate prevention, and a visible selection count across tabs.
+- [x] Empty, one-place, two-place, and three-place comparison states; the empty state links to
+  Discover.
+- [x] Shared Details cache, independent loading/error state, and per-place retry.
+- [x] Side-by-side comparison of available summary and Details fields.
+- [x] Missing-value handling and no invented place facts.
+- [x] Local in-memory state only; no backend, persistence, or AI scoring.
+
+**Exit:** User can compare selected places truthfully. Automated offline tests pass; on-device
+verification remains outstanding, and selection intentionally resets on process restart.
+
+## 9. Android integration testing and demo preparation — in progress
+
+- Run all mandatory flows on emulator/device against the local backend.
+- Test no-key, no-network, denied-location, permanently-denied, services-off, no-match, error, and
+  restart cases.
+- Verify map/list switching, marker positions, panning/zooming, Details map, map attribution, and the
+  missing-map-key state on the device.
+- Verify location opt-in, Android permission prompts, settings recovery, and straight-line distances
+  on the device.
+- Verify attribution, secrets, and backend scope messages.
+- Prepare demo script and fallback screenshots/fixtures for external-service failure.
+- Record actual commands/results and remaining limitations honestly.
+
+**Exit:** A rehearsed two-day demo runs without touching deferred features.
+
+## Deferred backlog — do not implement for submission
+
+- Nearby Discovery UI or further endpoint work (code already exists; leave stable).
+- Routing, turn-by-turn navigation, route calculation, location-based search ordering.
+- Geocoding, address search, manual-area search, radius filters.
+- Interests, recommendations, curated content, sharing.
+- Favorites/Compare backends, authentication, database, cloud sync.
+- Pagination, caching, rate limiting, AI chat, fine-tuning.

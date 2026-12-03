@@ -1,322 +1,311 @@
 # Architecture
 
-**Status:** Baseline architecture for the Geoapify-based MVP. Items marked **Unverified** or
-**Pending** are not settled facts.
+**Status:** Frozen submission architecture, 2026-12-01; map amendment 2026-12-03 (D-027). Product scope is in
+[`PRD.md`](PRD.md) and [`MVP.md`](MVP.md). Provider limits and verified details are in
+[`TECH_STACK.md`](TECH_STACK.md); this file explains responsibilities and data flow.
 
-## Architecture goals
-- Understandable for a student developer.
-- Small, feature-oriented modules.
-- Vertical-slice implementation.
-- Backend used for secret-bearing integrations, geographic enforcement, and AI orchestration.
-- No database until a feature requires one.
-- Clear boundaries between UI, application logic, data access, and external APIs.
+## Goals
 
-## High-level topology
+- Small enough for one student to explain and demo in two days.
+- One backend boundary for secrets, external APIs, and Tagaytay enforcement.
+- App-owned response contracts; no raw provider JSON in Flutter.
+- No database, authentication, routing, or cloud persistence.
+- Mandatory AI path first; search/details/map/local features second.
+
+## Topology
+
 ```
-Flutter (Android) client
-  ├── FastAPI backend (local)
-  │     ├── Geoapify Places API        (nearby / category / name search)
-  │     ├── Geoapify Geocoding API     (resolve text areas inside Tagaytay)
-  │     ├── Geoapify Place Details API (one place by id)
-  │     └── Vision AI provider         (image clue extraction only)
-  └── Geoapify Map Tiles (direct, public client key)  ← documented exception
+Flutter (Android) → FastAPI backend (local)
+                      ├── Gemini API       (image clue extraction only)
+                      └── Geoapify API     (Places search and Place Details)
+Flutter (Android) → Geoapify raster map tiles (separate public map key)
 ```
 
-Personal settings/favorites/comparison state are device-local. There is no backend database and no
-public deployment.
+Flutter never calls Geoapify Places/Geocoding or Gemini directly. It may fetch raster map tiles from
+Geoapify with the separate public map key. There is no geocoding call or backend database.
+Favorites and Compare are device-local.
 
-## Why the backend sits in front of Geoapify
-1. **Secrets.** A key embedded in an APK is extractable. Provider and AI keys stay on the server.
-2. **Enforcement.** The Tagaytay-only rule is a product rule; it needs one authoritative place to be
-   checked, independent of client behaviour.
-3. **Normalization.** Geoapify returns GeoJSON `FeatureCollection` objects with OSM-specific
-   category keys. The app should consume one stable, app-owned contract, not raw provider payloads.
-4. **Cost control.** Centralizing queries lets the backend bound `limit`, reject out-of-scope
-   requests before spending credits, and add caching/debouncing later.
-5. **Testability.** External calls can be mocked at one boundary.
+## Responsibilities
 
-## Geographic enforcement — the core domain rule
-Two layers, both present, with the backend as authority (see PRD §7):
+### Flutter
 
-**Layer 1 — provider-side filtering.** Geoapify Places accepts a spatial constraint (required: at
-least one of `filter` or `bias`). Verified filter forms:
-- `circle:lon,lat,radiusMeters`
-- `rect:lon1,lat1,lon2,lat2`
-- `place:<placeId>` — a boundary returned by a Geoapify API (cities included)
-- `geometry:<32-char hex id>` — a previously stored geometry (no inline GeoJSON in this form)
-- `countrycode:<codes>`
-- Inline `Polygon`/`MultiPolygon` via a **POST** request body (no stored geometry needed; the
-  current reference documents a limit of 10,000 source coordinates per request)
+- Screens, widgets, navigation, and state presentation.
+- Camera/gallery selection, image preview, retake/replace.
+- Raster map rendering with `flutter_map`, provider coordinates, and a public tile key.
+- Opt-in, one-shot foreground location for straight-line distance labels; no background tracking,
+  location persistence, search ordering, or backend location storage.
+- Uploading the image to **our** backend.
+- Local Favorites state persisted on device; Compare selection is in-memory for the app run.
+- API client with base URL configuration, timeouts, typed errors, and model parsing.
+- Loading, empty, error, retry, permission-denied, and missing-data states.
+- Displaying backend-supplied attribution plus map-tile attribution.
+- Never holding private Geoapify/Gemini credentials or calling Places/Geocoding/Gemini directly.
+  The only direct provider call is raster tile fetching with the public map key.
 
-`bias` only reorders results and never excludes them, so it cannot enforce scope alone.
+### FastAPI
 
-**Layer 2 — backend validation.** The backend holds the supported Tagaytay area as a checked-in
-GeoJSON artifact and:
-- validates that the requested search or nearby origin is inside the area, with no geodesic buffer;
-- performs a point-in-polygon check on every returned place before it reaches Flutter;
-- applies the nearby radius locally after the provider query, so a place inside the radius but
-  outside Tagaytay is still rejected;
-- returns a distinct out-of-scope error/empty reason rather than an empty list with no explanation.
+- HTTP validation and bounded inputs.
+- Image type/size validation and upload handling.
+- Gemini orchestration and validated clue schemas.
+- Geoapify search/details integration.
+- Candidate retrieval, deterministic matching/ranking, and outcome policy.
+- Tagaytay boundary enforcement for every place-returning path.
+- Normalization into app-owned schemas.
+- Error translation, timeouts, and safe logging.
+- No persistence of personal data or provider content.
 
-Provider filtering is an optimization and a data-source guarantee; our check is the contract. If
-Geoapify's boundary disagrees with ours, ours wins and the discrepancy is logged (without personal
-data) for review.
+## Flutter screens
 
-**Boundary data custody (Accepted — D-013).** The polygon is the OpenStreetMap administrative
-boundary of Tagaytay City (OSM relation 1491134, ODbL 1.0), retrieved 2026-11-29 and checked in at
-`api/src/api/content/geo/tagaytay_city_boundary.geojson` with provenance in the adjacent
-`tagaytay_city_boundary.SOURCE.md`. No coordinates are written by hand or invented. The backend
-validates and caches it at startup (`content/loader.py`) and enforces scope with
-`utils/geo.point_in_polygon` via `services/scope.py`. Place search also sends the polygon to Geoapify
-as an inline POST `filter` (D-017); local validation remains the contract either way.
+1. **Discover** — name search, category browse, list and map results, open details, and an opt-in
+   location control for straight-line distances. The four-destination shell, name search, All +
+   eight-category chips, category-only and combined searches, results list, map/list switching, and
+   details navigation are implemented.
+2. **Identify** — system camera/gallery picker, preview with retake/replace, multipart upload,
+   matched/possible/insufficient/no-match views, errors and retry, candidates opening details.
+   Implemented; real-device and real-photo verification pending.
+3. **Favorites** — local saved list with add/remove from Discover and Identify, persisted on the
+   device with `shared_preferences`. Implemented; no backend route or synchronization.
+4. **Compare** — shared in-memory selection of 2–3 places with a factual comparison screen and a
+   straight-line distance row. No persistence, backend route, or synchronization.
+5. **Place Details** — reusable route opened from Discover, Identify, Favorites, and Compare. Uses
+   the Search result id as the route identity, renders only backend-supplied fields, shows missing
+   optional values honestly, shows a straight-line distance when shared location is available, and
+   includes a compact map centered on provider coordinates.
 
-## Flutter responsibilities
-- Screens and UI widgets; navigation.
-- Camera/gallery picker.
-- Foreground location permission and coordinates.
-- Map rendering and markers (direct tile requests — the one allowed external call).
-- State management.
-- HTTP requests to **our** backend only.
-- Local persistence for interests/favorites/comparison selections.
-- Comparison UI and comparison state.
-- Displaying attribution supplied by the backend.
-- Loading/empty/error/retry/permission-denied states.
+Map/list is a view toggle inside Discover, not a new destination. No nearby/radius controls,
+routing, onboarding flow, or extra tabs are required.
 
-Flutter never calls Geoapify Places, Geocoding, Place Details, or AI APIs. It never stores a private
-provider key.
+## Backend layout
 
-### Map rendering (exception, Pending decision)
-Rendering a map requires tiles, and tiles are fetched by the client. Options:
-- `flutter_map` + Geoapify **raster** tile URLs (`/v1/tile/{style}/{z}/{x}/{y}@2x.png`) — simple,
-  no native SDK, works on Android; a new package must be justified when added.
-- A vector style renderer consuming Geoapify `style.json` (heavier; native dependency).
+Existing package: `api/src/api/`.
 
-Either way the tile key is **public**: it ships in the APK and can be extracted. Geoapify documents
-key restrictions for IP addresses, HTTP referrers, and allowed origins only — there is **no
-documented Android package restriction**, so this key is not protected by app identity. Mitigations:
-use a separate key, keep it out of Git, rely on the Free plan's daily quota, and rotate it if abused.
-
-## Backend responsibilities
-- API routes and contracts.
-- Configuration and secret handling.
-- Geoapify integration (Places, Geocoding, Place Details).
-- Tagaytay geographic enforcement.
-- AI provider integration and AI response validation.
-- Scanner orchestration.
-- Candidate matching and ranking.
-- Curated content loading from JSON.
-- Error mapping and logging without secrets or unnecessary personal data.
-
-## Backend layers
-Add a layer only when a slice needs it; do not scaffold empty packages.
-
-| Layer | Responsibility | Example modules |
+| Layer | Owns | Does not own |
 |---|---|---|
-| API/router | HTTP surface, status codes, dependency wiring | `api/routers/places.py` |
-| Schema | Pydantic request/response contracts (app-owned) | `api/schemas/place.py` |
-| Service | Orchestration and business rules (scope checks, ranking, confidence) | `api/services/discover.py` |
-| Provider/integration | Geoapify and AI HTTP clients, provider DTO parsing | `api/integrations/geoapify.py` |
-| Configuration | Settings from environment, validated at startup | `api/src/api/core/config.py` |
-| Content | Checked-in JSON/GeoJSON (curated places, boundary) | `api/content/` |
-| Utility | Only genuinely shared helpers (e.g. geo math) | `api/utils/geo.py` |
+| `routers/` | HTTP paths, params, status codes, dependency wiring | Provider URLs, business rules |
+| `schemas/` | Pydantic request/response contracts and validation | I/O |
+| `services/` | Scope, normalization, search/details, image validation, AI matching | Auth headers, provider URL formats |
+| `integrations/` | Geoapify and Gemini clients, timeouts, provider parsing | Product policy such as scope |
+| `core/` | Settings, logging, error envelope | Routers |
+| `content/` | Boundary GeoJSON and provenance | Secrets |
 
-Rules of thumb:
-- Routes stay thin: validate → call service → map errors → return schema.
-- Services do not build provider URLs or know auth details.
-- Integrations do not decide product policy (e.g. they never decide whether a place is in scope).
-- Provider response objects are parsed into provider DTOs, then normalized into app schemas.
+Request path: **router → schema → service → integration**. Routes stay thin; integrations do not
+decide whether a place is in scope.
 
-> Current repository note: settings now live at `api/src/api/core/config.py` and use the
-> `.env.example` names (`APP_ENV`, `LOG_LEVEL`, `API_HOST`, `API_PORT`, `GEOAPIFY_*_API_KEY`,
-> `AI_API_KEY`); the old `map_tiles_key` field was removed because tiles are a client concern. See
-> `DECISIONS.md` D-016 for the package layout. Implemented routes are `GET /health` (liveness, no
-> provider call), `GET /api/v1/scope/check`, `GET /api/v1/places/search`, and
-> `GET /api/v1/places/{provider_place_id}` (both Geoapify).
+## Implemented API surface (verified against code)
 
-## Backend request flow — scope check (implemented)
-1. Flutter sends a candidate coordinate as named `latitude`/`longitude` query parameters.
-2. FastAPI validates the numeric range (`-90..90`, `-180..180`); failures become the `invalid_request`
-   envelope with per-field issues, never the submitted value.
-3. The boundary dependency returns the cached, startup-validated polygon; no file I/O per request.
-4. The service performs a point-in-polygon check and returns `in_scope` plus the area name and the
-   OSM attribution.
-5. Discovery/search later call the same service, but convert a negative result into an
-   `out_of_scope` error instead of a successful `false`.
+| Endpoint | Status | Contract |
+|---|---|---|
+| `GET /health` | Verified offline | Liveness only; no provider calls |
+| `GET /api/v1/scope/check` | Verified offline | Required `latitude`/`longitude`; returns `in_scope`, `area`, OSM attribution |
+| `GET /api/v1/places/search` | Offline suite + live smoke | Optional `name` (1–100 chars), `category`, `latitude`+`longitude` pair, `limit` 1–50 (default 20); at least one of name/category required; returns `places`, `count`, `area`, `attribution` |
+| `GET /api/v1/places/{provider_place_id}` | Offline suite + live smoke | URL-safe provider id, 3–2048 chars; returns one `place`, `area`, `attribution`. `400`/`404`/empty provider result → `no_results` 404; out-of-scope coordinates → `out_of_scope` 422 |
+| `GET /api/v1/discover/nearby` | Implemented, **deferred** | Required origin, optional category, `radius_m` 100–10,000, `limit`; exists and is tested but is not a submission feature; do not extend it |
+| `POST /api/v1/identify` | **Offline suite + live smoke** | Multipart image, Gemini clues, bounded Geoapify searches, Tagaytay filtering, deterministic ranking; synthetic-image smoke passed, real-photo quality unverified |
 
-## Backend request flow — place search (implemented)
-1. Flutter calls `GET /api/v1/places/search` with `name`, `category`, both, or neither plus an
-   optional `latitude`/`longitude` origin and a `limit` of 1–50 (default 20). A name and/or category
-   is required; an origin must be supplied as a complete pair.
-2. FastAPI validates types, ranges, and the app category enum. Missing search terms and half an
-   origin become the `invalid_request` envelope.
-3. The service rejects an out-of-scope origin with `out_of_scope` *before* any provider call, then
-   maps the app category to verified Geoapify keys and calls the injected client.
-4. The integration sends `POST /v2/places` with the boundary as an inline polygon filter, an
-   optional name, the category keys, a bounded limit, and an optional proximity bias. It translates
-   timeouts, 429s, transport failures, and malformed payloads into app errors.
-5. The service point-in-polygon tests every returned feature, logs the count of dropped places, and
-   normalizes the rest into app-owned `PlaceSummary` objects. No-results is `200` with an empty
-   `places` list; raw Geoapify category keys and payloads never reach the client.
-6. The response carries the area name and the required OSM/Geoapify attribution.
+Search errors: `invalid_request`/`out_of_scope` 422, `quota_exceeded` 429, `provider_error` 502,
+`provider_timeout` 504. Details adds `no_results` 404. All use
+`{"error":{"code","message","details"}}`.
 
-**Category mapping.** `services/categories.py` maps the eight app categories to verified Geoapify
-`PlaceCategory` keys (833-key enum checked 2026-11-30). Broad parents are used deliberately for
-recall (`natural`, `catering.cafe`), while leaves are used where precision matters
-(`natural.mountain.peak`, `catering.cafe.coffee_shop`). A category request sends its mapped keys as
-an OR union; Geoapify matches any of them, and every result still passes the local Tagaytay check.
-Reverse mapping picks the first app category in declaration order, while an explicitly requested
-category overrides it. Category search remains best-effort: OSM may omit a place or tag a similar
-place differently, so results are relevant candidates, not an exact type guarantee.
+App categories: `food`, `cafes`, `nature`, `scenic_spots`, `shopping`, `attractions`,
+`study_spots`, `hangout`. Raw Geoapify category keys stay behind `services/categories.py`.
 
-## Backend request flow — place details (implemented)
-1. Flutter calls `GET /api/v1/places/{provider_place_id}` with the opaque `provider_place_id` from a
-   search result. The path parameter is 3–2048 characters and restricted to URL-safe characters, so
-   a malformed id fails as `invalid_request` before any provider call.
-2. The service asks the injected Geoapify client for Place Details by `id`, omitting `features` so
-   the documented default (`details`) applies and no paid extra feature is requested.
-3. The integration parses the documented `FeatureCollection` fields — `properties.lat`/`lon`,
-   address, categories, website, `opening_hours`, description. Geometry is ignored for coordinates
-   because it may be a Polygon or another type. Timeout, 429, transport, other non-200, and malformed
-   payloads become app errors; `400`/`404` and an empty `features` list mean "place unavailable".
-4. The service point-in-polygon tests the provider coordinates with the same Tagaytay boundary used
-   by search. A `place_id` is not proof of location: an out-of-area place returns `out_of_scope`.
-5. The response is one app-owned `PlaceDetail` plus the area name and attribution. Raw provider
-   fields and unsupported data (ratings, price level, unenumerated contact/facility sub-fields) are
-   not exposed.
+## Geographic enforcement
 
-## Backend request flow — nearby (implemented)
-1. Flutter sends the required WGS84 origin, optional app category, radius in metres, and limit.
-2. Route validates coordinate ranges, the app category, `radius_m` (100–10,000), and `limit`
-   (1–50).
-3. Service checks the origin against the Tagaytay area → `out_of_scope` before any provider call.
-4. Service reuses `POST /v2/places` with the union or requested mapped categories, the Tagaytay
-   polygon filter, no name, the app limit, and `bias=proximity` from the exact origin. Geoapify's
-   circle filter is verified but not combined here: a POST body accepts one structured filter, and
-   the city polygon is the more valuable provider-side constraint.
-5. Integration performs the HTTP call with the shared client, timeout, and error translation, then
-   parses the GeoJSON response.
-6. Service rejects invalid coordinates, places outside Tagaytay, category mismatches, and places
-   beyond the radius (with a 0.5 m floating-point tolerance). It computes haversine distance in
-   metres from the exact origin, sorts nearest first with provider id as the tie-break, and applies
-   the limit after filtering.
-7. Response is a `NearbyResponse` containing normalized `NearbyPlace` results, count, area, and
-   attribution. The radius is a search aid, never the boundary.
+The backend owns the Tagaytay rule:
 
-## Backend request flow — scanner
-1. Client sends image, optional coordinates, and optional manually selected area.
-2. Route validates input and size/type constraints.
-3. Service calls the AI provider to extract clues (not to claim an actual location).
-4. Service converts clues into Geoapify queries (name/category) bounded to the Tagaytay area.
-5. Provider search returns candidate place records.
-6. Matching module ranks candidates using visible-name/text similarity, category match, and
-   proximity when context is available.
-7. Confidence policy decides: likely candidate, alternatives, or low-confidence/no-match.
-8. Response schema is returned to the client.
+1. Validate a search origin before spending provider credits (`out_of_scope`).
+2. Send the checked-in polygon to Geoapify as an inline filter where possible.
+3. Locally point-in-polygon test every returned place; provider filtering is an optimization only.
+4. For Place Details, check `properties.lat`/`lon` because the endpoint has no spatial filter and an
+   id is not proof of location.
+5. For AI identification, use the same search path and boundary; never trust AI coordinates.
+6. A radius/bounding box is a search aid, never the municipal boundary.
 
-## API contracts (initial conceptual endpoints; not final)
-- `GET /health` — local backend liveness (implemented; no provider calls).
-- `GET /api/v1/scope/check` — coordinates → `in_scope` against the supported area (implemented).
-- `GET /api/v1/discover/nearby` — origin + optional category + radius → normalized places,
-  nearest first (implemented; D-020).
-- `GET /api/v1/places/search` — name/category search bounded to Tagaytay (implemented; D-017,
-  D-018).
-- `GET /api/v1/places/{provider_place_id}` — normalized place details (implemented; D-019). The id
-  is the provider `place_id` from a search result, held opaque as `provider_place_id`; the path
-  route is declared after `/search`.
-- `POST /api/v1/identify` — image + optional location context → candidate matches.
-- `GET /api/v1/content/featured` — app-owned curated content, if included.
+Boundary artifact: `api/src/api/content/geo/tagaytay_city_boundary.geojson` (OSM relation 1491134,
+ODbL 1.0, D-013). It is loaded and validated once at startup; a missing/malformed file stops the
+app. UI wording is "within our supported Tagaytay area", not a legal-boundary claim.
 
-Design rules:
-- App-owned request/response schemas; never stream raw Geoapify JSON to Flutter.
-- Errors use one envelope with a stable machine-readable `code` and a user-safe `message`.
-- Coordinate order is a classic bug source: Geoapify uses `lon,lat` in spatial parameters while
-  GeoJSON uses `[lon, lat]`. Schemas should name fields explicitly and conversion happens once.
-- Response includes attribution data so the client can render required credits.
+## Place search flow (implemented)
 
-## Provider capabilities and constraints (verified 2026-11-29, re-check before implementation)
-| Capability | Current Geoapify behaviour |
+1. Flutter calls search with name, category, or both; optional origin and limit. Discover's category
+   bar uses the static `AppCategory` values (All means omit `category`), so no extra category
+   endpoint exists. A category-only selection sends no `name`; text is sent alongside the category
+   when present. The screen ignores stale responses by request generation and does not request again
+   when only switching List/Map.
+2. Router validates ranges, category, search-term presence, and origin pairing.
+3. Service rejects an out-of-scope origin before any provider call.
+4. App category maps to verified Geoapify keys; name is optional.
+5. Integration sends `POST /v2/places` with the Tagaytay polygon, categories, optional name/limit,
+   and optional proximity bias.
+6. Service drops out-of-scope results and normalizes to `PlaceSummary`.
+7. Response includes area, count, and required attribution.
+8. No-results is `200` with an empty list.
+
+## Place details flow (implemented)
+
+1. Flutter calls details with the opaque id from search.
+2. Router validates id format.
+3. Integration calls `GET /v2/place-details` by `id`, omitting `features` so the documented
+   `details` default applies.
+4. Provider `400`/`404`/empty features → `no_results`; other failures map to the shared error codes.
+5. Service checks provider `lat`/`lon` against Tagaytay.
+6. Service returns normalized fields: name, category, address, coordinates, website, opening-hours
+   text, description. Unsupported fields are absent.
+7. Flutter keeps the Search result id as the route identity. The Details response may contain a
+   different opaque provider id for the same listing (observed live), so the client preserves both
+   values and does not assume equality.
+
+## AI identification flow (backend implemented)
+
+1. Flutter uploads one JPEG/PNG/WebP image with `POST /api/v1/identify`.
+2. Router validates the declared type and decoded bytes, with an 8 MiB/40 MP default cap.
+3. Gemini returns structured clues; Pydantic validates them and malformed output becomes `ai_error`.
+4. Service discards unusable evidence and returns `insufficient_evidence` without a provider call.
+5. Otherwise it runs at most two bounded searches through the existing Geoapify search path.
+6. Candidates are deduplicated by provider id; local Tagaytay filtering happens inside search.
+7. Deterministic matcher scores normalized name, token overlap, and category compatibility.
+8. Outcome policy returns `matched`, `possible_matches`, `insufficient_evidence`, or `no_matches`.
+9. Response contains provider-backed `PlaceSummary` values plus area and attribution. AI text is
+   never presented as place fact and no confidence score is exposed.
+
+The detailed contract, limits, and ranking rules are in [`AI_SCANNER.md`](AI_SCANNER.md). Live Search
+and Place Details passed on 2026-12-01. One live Identify smoke test passed with a synthetic sign
+image; real-photo quality remains unverified.
+
+## Map rendering
+
+- `PlaceMap` wraps `flutter_map` 8.4.x and Geoapify's `osm-carto` raster tiles:
+  `https://maps.geoapify.com/v1/tile/osm-carto/{z}/{x}/{y}.png`.
+- The public map key is read from `--dart-define=GEOAPIFY_MAP_API_KEY`; it is separate from the private
+  backend Places key and is extractable from the app by design. It is never logged or written to UI.
+- Geoapify tiles support zoom 0–20. The app sets `minZoom` 3, `maxNativeZoom` 20, and `maxZoom` 20.
+- Discover passes only backend-returned coordinates that are finite and within WGS84 ranges. The
+  initial camera fits all mappable results with padding. Tapping a marker selects the shared place
+  card, whose Details button uses the existing route and opaque Search id.
+- Place Details uses the same widget with one marker. Invalid coordinates show an unavailable map
+  state; missing keys show configuration instructions; tile failures show a detectable error banner.
+- Attribution is rendered on every map: "Powered by Geoapify · © OpenStreetMap contributors". The
+  `osm-carto` style does not require OpenMapTiles attribution.
+- No routing, geocoding, current-location marker, or backend map endpoint exists. Map panning is not
+  constrained to the Tagaytay polygon; the backend remains authoritative for returned places.
+- `latlong2` supplies `flutter_map`'s coordinate type. Neither map package requests location
+  permission.
+
+## Device location and distance
+
+- `DeviceLocationService` isolates the platform provider. Production uses `geolocator` 14.1.2;
+  tests inject a fake and never invoke GPS.
+- `LocationStore` (`ChangeNotifier`) is created once by `HomeShell` and shared with Discover, Place
+  Details, and Compare. Its constructor makes no request. A user action on Discover is the only way
+  to request permission.
+- One request checks services, checks/requests foreground permission, then calls
+  `getCurrentPosition` once at high accuracy with a 20-second limit. No position stream,
+  background location, history, persistence, or backend transmission exists.
+- States are explicit: not requested, requesting, available, permission denied, permanently denied,
+  services disabled, unavailable, and retrieval error. Permanent denial and disabled services link
+  to Android settings; every state can be retried. Location failure never blocks search, map,
+  details, Favorites, or Compare.
+- Device and destination coordinates use the shared finite/WGS84 guard. Only valid pairs produce a
+  distance. A small tested haversine implementation returns meters using a mean Earth radius of
+  6,371,008.8 m.
+- Display rules: meters below 1 km rounded to 10 m, "Under 10 m away" below 10 m, one decimal for
+  kilometers below 10, and whole kilometers above that. UI says "away" and explicitly calls the
+  value a straight-line estimate, never walking or driving distance.
+- Discover shows distances on result cards and the selected map card. Place Details adds a Distance
+  row. Compare adds a Distance row per selected column, computed from the same shared location and
+  independent of Details loading.
+- Android declares only `ACCESS_COARSE_LOCATION` and `ACCESS_FINE_LOCATION`; no background location
+  permission is declared. Precise coordinates are not logged or persisted.
+
+## Local Favorites and Compare
+
+- Flutter stores Favorites on the device; Compare selections are memory-only for the app session.
+- Favorites use one JSON array under the `shared_preferences` key `favorites.v1`. Each record keeps
+  the opaque provider id, name, category, address, latitude, and longitude. Distance-from-origin is
+  not stored, and no images or raw API responses are kept.
+- `FavoritesStore` (`ChangeNotifier`) is created once by `HomeShell` and shared with Discover,
+  Identify, and Favorites, so all three observe the same list. Writes are persisted before the
+  in-memory list changes.
+- Corrupt top-level JSON becomes an empty list; individual malformed/outdated records are skipped;
+  duplicate provider ids are collapsed. A storage read/write failure becomes a retryable UI error
+  rather than a crash.
+- `CompareStore` (`ChangeNotifier`) is created once by `HomeShell` and shared with Discover,
+  Identify, Favorites, and Compare. It holds up to three `PlaceSummary` values keyed by opaque
+  provider id, rejects duplicates, and supports individual removal and clear-all. It is not
+  persisted: the selection resets when the app process ends.
+- The same store owns the Compare Details cache, per-place loading flags, user-safe errors, and
+  retry state. The screen supplies the existing API client; the store de-duplicates in-flight
+  requests, caches successful Details, and invalidates a place's record when it is removed or cleared.
+  A generation guard prevents a late response from restoring a removed place. Details begin loading
+  once at least two places are selected, even before the Compare tab is opened.
+- Compare uses summary fields immediately (name, category, address, coordinates) and fetches
+  Details for description, opening hours, and website. Returning from Place Details or switching
+  tabs does not repeat a cached request. Missing optional fields render as "Not available"; failed
+  fields render as "Unavailable" with a per-place retry. Distance is computed from the shared
+  location and is never part of the cached Details response.
+- The empty Compare state links back to Discover. The selection count appears in the Compare screen
+  title and in a `HomeShell` navigation badge, so it is visible from other destinations.
+- No backend route, database, account, or synchronization exists for either feature. Favorites do
+  not synchronize between devices or users, and Compare is not persisted.
+
+## Errors and resilience
+
+Error envelope: `{"error": {"code", "message", "details"}}`.
+
+| Code | Use |
 |---|---|
-| Place search | `GET /v2/places`; 1–100 hierarchical `categories` keys required (OR semantics; a parent includes its children); needs a spatial `filter` or `bias`; `limit` max 500; `offset` paging; `name` filter for place-name matching |
-| Reverse/polygon search | Inline `Polygon`/`MultiPolygon` filter via POST body; documented limits 10,000 positions, 100 rings, 102,400 bytes |
-| Place details | `GET /v2/place-details`; one lookup method: `id` (3–2048 chars, recommended), `lat`+`lon`, or `osm_id`+`osm_type`; `features` defaults to `details`; response `properties` include name, address, categories, `lat`/`lon`, and optional `website`, `opening_hours`, `description`; `contact`/`facilities` inner keys are not enumerated; an invalid identifier is documented `400` (no documented `404`) |
-| Geocoding | `GET /v1/geocode/search` (free text or structured), `type` incl. `city`, `amenity`, `locality`; `countrycodes`; `filter`/`bias`; `format=json|geojson` |
-| Autocomplete | `GET /v1/geocode/autocomplete` for partial text (addresses and places) |
-| Map tiles | Raster `v1/tile/{style}/{z}/{x}/{y}@2x.png`; `style.json` for vector clients; attribution auto-added when using `style.json` |
-| Pricing | Free plan 3,000 credits/day, up to 5 req/s; Places ≈1 credit per 20 places returned; Place Details 1 credit for `details` + extra per feature; Geocoding 1 credit |
-| Attribution | OpenStreetMap credit **always** required; Geoapify credit required on the Free plan; OpenMapTiles credit required except for `osm-carto` |
-| Caching | Geoapify's Places documentation advertises "cache/store results with no limits"; re-verify and still comply with ODbL attribution/share-alike for derived data |
-| Missing fields | No documented ratings, review counts, review text, or place photos in Places/Place Details |
-| Key restrictions | IP addresses, HTTP referrers, allowed origins (regex); no app-package restriction documented for mobile |
+| `invalid_request` | Bad params, image type/size, malformed id |
+| `out_of_scope` | Origin/place outside supported area |
+| `no_results` | Provider has no such place / no match where an error is appropriate |
+| `provider_error` | Geoapify non-2xx or malformed payload |
+| `provider_timeout` | Geoapify timeout |
+| `quota_exceeded` | Provider 429/quota |
+| `ai_error` | Gemini failure, timeout, invalid structured output, or missing AI configuration |
+| `invalid_image` | Unsupported/corrupt/oversized image |
+| `internal_error` | Unexpected; generic message, server-side log only |
 
-## No database in initial backend
-- Curated data and the boundary polygon are JSON/GeoJSON files.
-- User preferences and favorites are device-local.
-- Provider place data is queried live; caching, if added, is an explicit approved decision.
-- In-memory state is not used as persistence for personal data.
-- Add SQLite only when an approved feature needs durable backend-owned records, relational queries,
-  or management capabilities beyond JSON.
+Do not retry non-idempotent calls blindly. Do not forward provider messages, URLs containing keys,
+or stack traces to Flutter.
 
-## Error handling and resilience
-External calls get: explicit connect/read timeouts, bounded retries only for safe/idempotent GETs,
-and translation into app-owned error codes. Never forward a provider status or message verbatim.
+## Networking and CORS
 
-Error taxonomy (client states map 1:1):
-| App code | Meaning | Client behaviour |
-|---|---|---|
-| `invalid_request` | Bad params/coordinates/category | Inline validation message |
-| `out_of_scope` | Origin or query resolves outside Tagaytay | Explain supported area, offer in-scope origin |
-| `no_results` | Explicit no-match: the provider has no such place or it is unavailable | Explain the place is unavailable and offer back-to-search; search still uses `200` with an empty list |
-| `provider_error` | Geoapify non-2xx or malformed payload | Retry affordance |
-| `provider_timeout` | Timeout | Retry affordance |
-| `quota_exceeded` | 429 / daily credit exhaustion | Back off, explain, disable retry briefly |
-| `ai_error` | Vision provider failure/invalid schema | Retry with another image |
-| `invalid_image` | Unsupported type/size/corrupt | Explain constraints |
-| `rate_limited` | Our own limiter triggered | Back off |
-| `internal_error` | Unexpected | Generic message + logged correlation id |
+- Native Android does not require CORS; CORS middleware is currently **not configured** and is only
+  needed if a browser/Flutter-web client is used.
+- Emulator reaches the host at `10.0.2.2:8000`; a physical device needs the host LAN address and a
+  server bound beyond loopback. Document firewall/network exposure.
+- `INTERNET` is now in the main manifest. The debug manifest permits local cleartext HTTP; release
+  builds do not inherit that flag. Do not ship broad cleartext permission.
+- The backend is local and must not be publicly exposed.
 
-Malformed/unexpected provider responses are treated as `provider_error`, logged with field-level
-detail (never the raw key or URL-with-key), and must not crash the process.
+## No database
 
-Implemented envelope: `{"error": {"code", "message", "details"}}` from `core/errors.py`, applied to
-`AppError`, request-validation failures (422 `invalid_request` with field/message/type items), framework
-HTTP errors (404/405 → `invalid_request`), and unhandled exceptions (500 `internal_error` with a
-generic message; the traceback is logged server-side only).
+- Boundary and any future curated files are JSON/GeoJSON.
+- Favorites and Compare are local.
+- Place data is queried live; no backend cache in the submission.
+- No SQLite/PostgreSQL, ORM, migrations, or auth tables.
 
-## Limits and abuse control (local academic demo)
-- Bound every search: `limit` cap (e.g. ≤50), radius cap, allowed category list, allowed radius
-  presets, image size/type caps.
-- Debounce search on the client; the backend also applies a simple per-client limiter (slowapi or a
-  small in-memory token bucket — decide in the slice, do not add both).
-- No auth means the local backend must stay bound to loopback or a trusted LAN during demos.
+## Testing
 
-## Logging
-- Log request id, route, latency, normalized outcome, and provider status class.
-- Never log API keys, full provider URLs containing `apiKey`, image bytes, or precise user
-  coordinates at default levels.
-- Structured logs (JSON or key=value) so failures are greppable during a demo.
+- Pure logic: boundary, scope, category mapping, matching/outcome thresholds.
+- Provider fixtures: search/details parsing, malformed payloads, missing fields.
+- Image validation: MIME/format match, decode, byte and pixel limits.
+- Service tests with fake Geoapify/Gemini clients: success, no results, out-of-scope, timeout,
+  quota, malformed output, deduplication, and deterministic outcomes.
+- API tests: validation, status codes, error envelope, attribution.
+- Default suite offline, deterministic, credential-free.
+- Flutter: widget/unit tests for screen states, local favorites/compare, API parsing, map states,
+  location state transitions, coordinate validation, and distance formatting.
+- Map tests inject an in-memory tile provider; location tests inject a fake provider. No live tile
+  network, GPS, or permission prompt occurs in the default suite.
+- Manual Android demo test for camera/gallery/upload/network/retry and map markers/tiles.
 
-## Testing strategy
-- Unit tests for pure logic: point-in-polygon, scope decisions, ranking/matching, normalization,
-  category mapping.
-- Schema tests: provider payload fixtures → app schema; assert graceful failure on missing fields.
-- Service tests with a fake Geoapify client (inject via FastAPI dependency override) covering
-  success, no-results, out-of-scope, timeout, 429, and malformed payload.
-- Contract tests: response shape stability.
-- Tracked provider fixtures (small, hand-picked JSON) so tests are deterministic and
-  credential-free; no live API calls in the default suite.
-- Manual end-to-end checks on Android emulator/device; a live smoke test only when explicitly
-  configured.
-- Flutter: widget tests for loading/empty/error/permission-denied states; unit tests for models and
-  comparison logic.
+## Security
 
-## Security and local networking
-- Never commit `.env`, API keys, tokens, or credentials.
-- Backend Geoapify and AI keys stay in local backend environment.
-- Mobile tile key is public, separate, supplied via `--dart-define`, and restricted to the
-  provider's supported restriction types.
-- Keep the local backend bound to loopback unless device testing requires LAN binding; document the
-  risk and do not expose it publicly.
-- CORS configured only for actual development clients.
-- Validate uploads, content type, and size.
-- Do not use background location.
-- Treat provider output, AI output, and user images as untrusted data.
+- Backend-only Geoapify/Gemini keys in `api/.env`; `.env.example` placeholders only.
+- No private secrets in Flutter, Git, logs, screenshots, errors, or prompts.
+- The public `GEOAPIFY_MAP_API_KEY` is the only client-side provider key; it must be separate from
+  the backend Places key and must not be logged.
+- Validate image content type/size and treat uploads as untrusted bytes.
+- Never log image bytes, keys, full provider URLs, or precise coordinates at default levels.
+- Do not store uploaded images, device coordinates, or location history unless explicitly approved.
+- Request only foreground location after an explicit user action; never request background location.

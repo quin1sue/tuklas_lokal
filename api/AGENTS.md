@@ -1,172 +1,118 @@
-# AGENTS.md — FastAPI backend
+# AGENTS.md — FastAPI Backend
 
-Read the root [`../AGENTS.md`](../AGENTS.md) first. This file adds backend-specific rules.
-If the two conflict, the root file's scope and security rules win.
+Read the root [`../AGENTS.md`](../AGENTS.md) first. Scope and security rules there win.
 
-## Stack
-- Python 3.12 (pinned in `.python-version`), managed with `uv` and `uv.lock`.
-- FastAPI + Pydantic v2; `pydantic-settings` for configuration.
-- `httpx` (async) for outbound HTTP. Do not add `requests`; do not add a second HTTP client.
-- No database, no ORM, no migrations, no Docker in the MVP.
-- `pytest` (+ `httpx`/`ASGITransport` or `TestClient`) when the first test is written; add it then,
-  not before.
+## Submission scope (frozen 2026-12-01)
 
-Add a dependency only when the current slice needs it, and explain why.
+Active backend work:
+1. Existing foundation and health.
+2. Existing Geoapify Search and Place Details.
+3. Existing app-category mapping and Tagaytay scope enforcement.
+4. **AI identification endpoint and workflow — implemented and offline-verified.**
+5. Validation, provider errors, and offline tests for the above.
+6. Only the networking configuration actually needed for Flutter to reach the local backend.
 
-## Architectural boundaries
-Request path: **router → schema → service → integration**, with `core/` for configuration and
-cross-cutting concerns, and `content/` for checked-in JSON/GeoJSON.
+Do **not** add:
+- Favorites or Compare APIs.
+- Nearby Discovery work or endpoint expansion. `GET /api/v1/discover/nearby` exists and is
+  **implemented but deferred**; preserve it as-is unless a test requires a compatibility fix.
+- Geocoding, autocomplete, address search, maps, or radius filters.
+- Authentication, accounts, database, ORM, migrations, cloud persistence, caching, pagination, or
+  rate-limiting infrastructure.
+- Reviews, ratings, price levels, photos, recommendations, curated content, AI chat, agents, or
+  fine-tuning.
+- New dependencies or architecture refactors without a current need and approval.
 
-| Layer | Owns | Must not |
-|---|---|---|
-| `routers/` | HTTP method, path, status codes, dependency wiring, error → response mapping | Build provider URLs, parse GeoJSON, contain business rules |
-| `schemas/` | Pydantic request/response models, validation, field docs | Perform I/O |
-| `services/` | Orchestration, scope enforcement, normalization, ranking, confidence policy | Know auth headers or provider URL formats |
-| `integrations/` | Geoapify and AI clients, HTTP calls, timeouts, provider DTO parsing | Decide product policy (e.g. whether a place is in scope) |
-| `core/` | Settings, logging, shared error types | Import routers |
-| `content/` | Curated JSON, boundary GeoJSON + provenance notes | Contain secrets |
+Implement minimally and purposefully. Do not claim unfinished work is complete.
 
-> Layout is settled (D-016): the package is `api/src/api/` with the ASGI app in
-> `src/api/main.py` (`api.main:app`), settings in `src/api/core/config.py`, `routers/`,
-> `schemas/`, and `tests/` at the backend root. Do not create a second layout and do not add a
-> `main.py` at `api/`. `services/`, `integrations/`, and `content/` are added only when a slice
-> needs them.
+## Stack and layout
 
-## FastAPI responsibilities
-Expose application-specific endpoints; validate and bound input; enforce the Tagaytay area; call
-Geoapify and the AI provider; normalize provider data into app-owned schemas; translate failures;
-return structured responses. Keep handlers thin and testable.
+- Python 3.12, `uv`, FastAPI + Pydantic v2, `pydantic-settings`, async `httpx`, pytest.
+- No database, Docker, auth, or second HTTP/test client.
+- Package: `api/src/api/`, entry point `api.main:app`.
+- Layers: `routers/ → schemas/ → services/ → integrations/`; `core/`, `content/`, `utils/`.
+- Routes stay thin. Services own business rules. Integrations own provider URLs/auth/parsing and do
+  not decide scope. A missing/malformed boundary stops startup.
 
 ## Configuration and secrets
-- All configuration through `pydantic-settings`; read from environment and local `.env`.
-- Required settings fail loudly at startup. Never provide a default that looks like a real key.
-- Expected backend variables (names may be adjusted in the configuration slice, but must stay
-  consistent across `.env.example`, settings, and docs):
-  - `APP_ENV`, `LOG_LEVEL`, `API_HOST`, `API_PORT`
-  - `GEOAPIFY_PLACES_API_KEY`, `GEOAPIFY_GEOCODING_API_KEY`, `GEOAPIFY_PLACE_DETAILS_API_KEY`
-  - `AI_API_KEY` (vision provider; provider/model still `Pending`)
-- `.env` is git-ignored; `.env.example` holds empty placeholders and no realistic sample values.
-- Never log settings, keys, or full outbound URLs (Geoapify takes the key as a query parameter).
-- Do not add a backend `map_tiles_key`: map tiles are fetched by Flutter with a public client key.
-  No tile proxy belongs in the backend.
-- `GEOAPIFY_PLACES_API_KEY` is required at startup; the lifespan fails loudly when it is missing.
-  `GEOAPIFY_PLACE_DETAILS_API_KEY` is optional: when set it is used for Place Details, otherwise
-  details falls back to the Places key (a Geoapify project key works across its APIs). Geocoding and
-  AI keys remain optional until their integration slices make them required.
 
-## Geoapify integration
-Verified against official docs on 2026-11-29; category keys and nearby filtering re-verified
-2026-11-30. Re-check before relying on details.
-- Places: `GET /v2/places` (or `POST` for an inline polygon filter). `categories` is required and at
-  least one spatial control (`filter` or `bias`) is required.
-  - `filter` forms: `circle:lon,lat,radiusMeters` (results inside the circle; radius in metres),
-    `rect:lon1,lat1,lon2,lat2`, `place:<id>`, `geometry:<32-hex id>`, `countrycode:<codes>`,
-    inline `Polygon` via POST. The Places reference/OpenAPI documents no circle-radius maximum;
-    its schema requires only a radius greater than zero.
-  - `bias=proximity:lon,lat` orders by distance and adds `properties.distance` in metres; circle
-    and rectangle biases prioritise without excluding. Bias never enforces a maximum distance.
-  - `limit` ≤ 500 (default 20), `offset` paging, `name` for place-name matching.
-  - A POST body accepts one structured filter and one structured bias. Nearby therefore keeps the
-    Tagaytay polygon filter and enforces its radius locally instead of adding a circle filter.
-- Place Details: `GET /v2/place-details`; one lookup method only — `id`, `lat`+`lon`, or
-  `osm_id`+`osm_type`. `features` defaults to `details`; extra features cost extra credits.
-  - Used by the app with `id` (the search result's `place_id`, documented 3–2048 characters) and no
-    `features` parameter. The response is a `FeatureCollection`; read coordinates from
-    `properties.lat`/`lon`, **not** geometry, which can be a Polygon or other type.
-  - Documented useful fields we expose: name, address, categories, coordinates, website,
-    `opening_hours`, description. `contact`/`facilities` are groups whose inner keys are not
-    enumerated, so their sub-fields are not part of our contract. No ratings, review counts, price
-    level, or photos.
-  - Geoapify documents `400` (not `404`) for an invalid identifier; treat `400`, `404`, and an empty
-    `features` list as "place unavailable" (`no_results`), not as `provider_error`.
-- Geocoding: `GET /v1/geocode/search` (free `text` XOR structured fields), `type=city` etc.;
-  `GET /v1/geocode/autocomplete` for partial text.
-- Coordinate order: Geoapify spatial params are **lon,lat**; GeoJSON coordinates are `[lon, lat]`.
-  Convert once, in one place, and test it.
-- Category mapping lives in `services/categories.py`; every key must be in Geoapify's published
-  `PlaceCategory` enum (833 keys on 2026-11-30). Parents match their children, so choose a broad
-  parent for recall (`natural`, `catering.cafe`) or a leaf for precision
-  (`natural.mountain.peak`, `catering.cafe.coffee_shop`) deliberately. Category requests send the
-  mapped keys as a union (OR); the explicitly requested app category wins in normalized results,
-  otherwise declaration order decides the display category.
-- Normalize into app schemas; preserve `place_id` as the opaque `provider_place_id`, plus the
-  `datasource` attribution fields needed for display.
-- No ratings, review counts, reviews, or photos are documented for Places/Place Details. Do not
-  fabricate them or add fields the provider cannot fill.
+- Settings in `src/api/core/config.py`; env names must match `api/.env.example`.
+- `GEOAPIFY_PLACES_API_KEY` is required at startup.
+- `GEOAPIFY_PLACE_DETAILS_API_KEY` is optional and falls back to Places.
+- `GEOAPIFY_GEOCODING_API_KEY` is unused/deferred.
+- `AI_API_KEY` is optional until Identify exists; exact Gemini model/API is **Pending** (D-015).
+- Never log settings, keys, full provider URLs containing keys, image bytes, or precise coordinates.
+- No map-tile key or tile proxy belongs here.
 
-## Tagaytay geographic enforcement
-- The backend is the authority. Validate the search or nearby origin, then point-in-polygon test
-  every returned place, before responding. Place Details has no provider-side filter: a `place_id`
-  is not proof of location, so its `properties.lat`/`lon` must pass the same check.
-- Nearby enforces its radius locally after the provider query. A place inside the radius but outside
-  the city must still be rejected; a radius is never a substitute for the boundary.
-- The boundary is `src/api/content/geo/tagaytay_city_boundary.geojson` (OSM relation 1491134,
-  ODbL 1.0, D-013) with source, retrieval date, licence, and validation notes in the adjacent
-  `tagaytay_city_boundary.SOURCE.md`. **Never hand-write or guess coordinates**, and do not replace
-  the geometry without re-running the landmark validation in that file.
-- If the file is missing or malformed, the application must fail at startup — do not substitute an
-  approximate circle, bounding box, or partial polygon.
-- Never present a radius or bounding box as the city boundary in code comments, docs, or API text.
-- Out-of-scope input returns an explicit `out_of_scope` error/hint (`services/scope.py`), not a
-  silent empty list.
-- Keep the polygon available to services through `content/loader.py` (cached, validated once); do
-  not read files in route handlers and do not re-read per request.
+## Geoapify rules
 
-## API design
-- Versioned paths (`/api/v1/...`) and RESTful naming; `GET` for reads, `POST` only where a body is
-  needed (identify, inline-polygon search). A dynamic place route is declared **after** the literal
-  `/search` route so FastAPI does not treat `search` as a provider id, and provider ids are bounded
-  and restricted to URL-safe characters.
-- App-owned request/response schemas. Raw Geoapify payloads are never the public contract.
-- One error envelope with `code` (stable string), `message` (user-safe), optional `details`.
-- Validate ranges: latitude/longitude bounds, nearby `radius_m` 100–10,000, `limit` cap (≤50 for
-  app endpoints), allowed category list, image size/type. Nearby returns straight-line metres and
-  sorts nearest first with a deterministic tie-break.
-- Return attribution data so the client can satisfy OSM/Geoapify credit requirements.
-- Document each endpoint with `response_model`, examples, and its error codes.
+Verified 2026-11-29/30; re-check official docs before relying on details.
 
-## Error handling, timeouts, limits
-- `httpx.AsyncClient` with explicit connect/read timeouts; retry only idempotent GETs, bounded, with
-  jitter. No retries on 4xx other than 429 policy.
-- Translate provider failures into the app error taxonomy (see `../docs/ARCHITECTURE.md`). Never
-  leak provider messages, keys, or stack traces to the client. An unknown/invalid provider place id
-  is `no_results` (404); an identifier that fails our local format check is `invalid_request` (422)
-  and must not reach the provider.
-- Treat unexpected/malformed provider JSON as `provider_error`; log field-level detail server-side
-  without secrets.
-- Apply a simple in-process rate limiter for the demo and keep the server bound to loopback/LAN.
-- Watch credit use: small `limit`, no speculative calls, no loops over categories.
+- Places search uses `POST /v2/places` with mapped hierarchical categories, an inline Tagaytay
+  polygon filter, optional `name`/`bias`, and a bounded `limit`.
+- Place Details uses `GET /v2/place-details` by `id`, omitting `features` so default `details`
+  applies. Read coordinates from `properties.lat`/`lon`, not geometry.
+- Provider `400`/`404`/empty features for Details mean unavailable (`no_results` 404), not
+  `provider_error`.
+- Use the shared async client, explicit timeouts, no blind retries. Map 429 to `quota_exceeded`,
+  timeout to `provider_timeout`, other failures/malformed payloads to `provider_error`.
+- Do not expose raw category keys, provider payloads, ratings, price levels, unsupported contact
+  fields, or photos.
+- Attribution: "© OpenStreetMap contributors" and "Powered by Geoapify" on the Free plan.
 
-## Logging
-Structured, key=value or JSON. Log request id, route, latency, outcome code, provider status class.
-Never log keys, full provider URLs, image bytes, or precise coordinates at default levels.
+Nearby-specific Geoapify behavior (circle/proximity/radius) is historical and deferred. Do not use it
+to justify new submission work.
+
+## Tagaytay enforcement
+
+- Backend is authoritative. Validate search origins; point-in-polygon test every returned place.
+- Details has no spatial filter: a provider id is not proof of location; check its coordinates.
+- AI must reuse this same boundary; never trust AI coordinates.
+- Out-of-scope input returns explicit `out_of_scope`, not an empty nationwide result.
+- Never replace the boundary with a radius, box, or guessed polygon. Do not hand-write coordinates.
+- Boundary: `src/api/content/geo/tagaytay_city_boundary.geojson` (OSM 1491134, ODbL) with provenance;
+  loaded/validated once at startup.
+
+## API design and errors
+
+- Versioned `/api/v1/...`; app-owned request/response schemas.
+- One envelope: `{"error":{"code","message","details"}}`.
+- Existing codes: `invalid_request`, `out_of_scope`, `no_results`, `provider_error`,
+  `provider_timeout`, `quota_exceeded`, `ai_error`, `invalid_image`, `rate_limited`,
+  `internal_error`.
+- Validate ranges; cap search `limit` at 50; keep Identify image type/byte/pixel limits and decode checks enforced.
+- Return attribution in place responses.
+- Native Android does not need CORS. Add CORS only if a browser/Flutter-web client actually calls the
+  backend.
+
+## AI Identify — implemented, live verification pending
+
+The contract is in `../docs/AI_SCANNER.md`. Preserve the offline-tested behavior while fixing or
+integrating it; do not redesign completed Search/Details code.
+
+- Gemini model/API/structured-output facts are verified in D-015; keep the model configurable.
+- Keep Gemini backend-only behind a thin injectable client; validate clues with Pydantic.
+- Gemini returns clues only. Never use AI-generated addresses, coordinates, hours, or place facts.
+- Return `insufficient_evidence` without a provider call when no usable clue exists.
+- Reuse the existing Search service/client and Tagaytay boundary; keep provider calls at two or fewer.
+- Rank deterministically; no confidence percentages. Use `matched`, `possible_matches`,
+  `insufficient_evidence`, or `no_matches`.
+- Test with mocked Gemini and Geoapify clients; no live calls in the default suite.
+- Do not remove image decoding or size limits to simplify an integration.
 
 ## Testing
-- `pytest`; pure functions (scope, ranking, normalization, category mapping) get unit tests.
-- Provider clients are injected and replaced with fakes/fixtures; no live API calls in the default
-  suite.
-- Cover success, no-results, out-of-scope origin, provider timeout, 429/quota, and malformed
-  payload. Assert error codes, not provider text. Nearby additionally covers radius boundaries,
-  distance ordering, invalid coordinates, category mismatch, and a place outside Tagaytay but
-  inside the radius.
-- Run `uv run pytest` and `uv run ruff check .` (once ruff is added) for the touched slice.
 
-## Code style
-- Type hints everywhere; `async def` for I/O; no blocking calls in async paths.
-- Small modules with one responsibility; explicit dataclasses/Pydantic models over dicts.
-- Module-level constants for provider limits and category mappings.
-- No bare `except:`; catch specific exceptions; no silent swallowing.
-- Prefer standard library and existing dependencies over new packages.
+- `uv run pytest` for every touched backend slice. Suite must remain offline and credential-free.
+- Cover success, no-results, out-of-scope, timeout, 429, malformed payload, and AI invalid output.
+- Assert app error codes, not provider text.
+- Preserve existing search/details/scope behavior and tests. Nearby tests may remain; do not expand
+  nearby behavior.
+- No linter/type checker is currently configured. Do not claim one passed.
 
 ## Change discipline
-- Never edit `uv.lock` by hand; use `uv add` / `uv lock`.
-- Do not commit generated environments (`.venv`) or secrets.
-- Keep `.env.example`, settings, `docs/PROJECT_SETUP.md`, and `docs/TECH_STACK.md` in sync when
-  configuration changes.
-- Record architecture-level changes in `../docs/DECISIONS.md`.
 
-## Workflow and mentoring
-Follow the root vertical-slice workflow. Before coding: state the slice, the endpoints/contracts it
-needs, the boundary behaviour, and the error cases. After coding: report files changed, commands
-run with real output, known limitations, and the next slice. Explain the reasoning behind provider
-query construction, scope checks, and normalization — the developer must be able to defend them.
+- Never edit `uv.lock` by hand; use `uv add`/`uv lock` only with approval.
+- Keep `.env.example`, settings, setup, stack, README, and AGENTS in sync.
+- Record architecture-level changes in `../docs/DECISIONS.md`.
+- Report files changed, commands with real results, limitations, and next slice. Stop after the
+  approved slice.

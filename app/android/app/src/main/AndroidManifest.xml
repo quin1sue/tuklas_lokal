@@ -1,4 +1,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Required for backend API calls and normal online app operation. -->
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Foreground, one-shot location only. No background location is requested. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
     <application
         android:label="Tuklas Lokal"
         android:name="${applicationName}"

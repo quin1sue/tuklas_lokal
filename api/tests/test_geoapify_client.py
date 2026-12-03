@@ -64,7 +64,8 @@ def test_request_body_contains_categories_polygon_filter_name_and_limit() -> Non
     def handler(request: httpx.Request) -> httpx.Response:
         captured["method"] = request.method
         captured["path"] = request.url.path
-        captured["api_key"] = request.url.params["apiKey"]
+        captured["api_key"] = request.headers["x-api-key"]
+        captured["params"] = dict(request.url.params)
         captured["body"] = json.loads(request.content)
         return httpx.Response(200, json=_fixture_payload())
 
@@ -79,6 +80,7 @@ def test_request_body_contains_categories_polygon_filter_name_and_limit() -> Non
     assert captured["method"] == "POST"
     assert captured["path"] == "/v2/places"
     assert captured["api_key"] == API_KEY
+    assert "apiKey" not in captured["params"]
     body = captured["body"]
     assert body["categories"] == ["catering.cafe", "tourism.attraction"]
     assert body["name"] == "Picnic Grove"

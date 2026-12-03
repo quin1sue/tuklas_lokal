@@ -12,3 +12,5 @@ os.environ.setdefault("LOG_LEVEL", "WARNING")
 # Obvious placeholder, not a real credential. Startup now requires the Places key, and the suite
 # never makes a provider call, so the value only satisfies configuration.
 os.environ["GEOAPIFY_PLACES_API_KEY"] = "test-placeholder-not-a-real-key"
+# Keep the app's optional AI client disabled in tests; Identify endpoint tests inject a fake.
+os.environ["AI_API_KEY"] = ""

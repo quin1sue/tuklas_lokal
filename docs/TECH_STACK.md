@@ -1,115 +1,107 @@
-# Technology Stack and Decision Status
+# Technology Stack — Frozen Submission
 
-This document records chosen and proposed tools, and why. Treat status as tentative until the
-project validates API terms, availability, and implementation constraints. Each `Pending` item must
-be settled in the slice that needs it, with the outcome recorded in [`DECISIONS.md`](DECISIONS.md).
-
-**Provider decision:** **Geoapify** replaces Google Maps/Places as the place and geocoding provider
-(Google billing verification is unavailable to the developer). Geoapify's place data is
-OpenStreetMap-based, so provider capabilities differ from Google's — see the comparison notes below.
+**Status:** Frozen 2026-12-01; map and location amendments 2026-12-03. Scope is canonical in
+[`MVP.md`](MVP.md); D-021 records the reduction, D-027 adds `flutter_map`/`latlong2` and map tiles,
+and D-029 adds foreground `geolocator` and distance display. Only technologies already present or
+required by the retained flows are listed. Further dependencies still need a current need and
+approval.
 
 | Area | Technology | Status / rationale |
 |---|---|---|
-| Geographic scope | Tagaytay City, Philippines | **Accepted.** Enforced by the backend, not just the provider query |
-| Mobile | Flutter + Dart | Accepted; cross-platform framework, Android-first |
-| Backend | FastAPI + Python 3.12 (`uv`) | Accepted and installed; typed API and integration boundary |
-| Backend database | None in MVP | Deliberately excluded; no persistence requirement |
-| Curated backend data | JSON | Small app-owned data, version-controlled |
-| Boundary data | Checked-in GeoJSON polygon + provenance note | **Accepted** (D-013): OSM relation 1491134, ODbL 1.0; no hand-written coordinates |
-| Places / Geocoding / Place Details | **Geoapify API** | Accepted; OpenStreetMap-based POIs, forward geocoding, details |
-| Maps (rendering) | Geoapify raster map tiles (or `style.json` vector) | **Pending renderer package.** Client-side public key required |
-| AI vision | Gemini API (candidate) | **Pending.** Provider/model, structured-output support, pricing, data-use terms unverified |
-| HTTP client (Flutter) | Not yet chosen (`package:http` or `dio`) | Pending; decide in the first API-client slice |
-| HTTP client (backend) | `httpx` (async) | **Accepted** as a direct dependency; used by the Geoapify Places client with explicit timeouts |
-| Location | Geolocator | Candidate for foreground device location |
-| Flutter state | Plain `StatefulWidget`/`ChangeNotifier` first; Riverpod only if shared state demands it | Pending; avoid a framework before the need exists |
-| Navigation | GoRouter (candidate) | Pending; decide with the app-shell slice |
-| Local storage | `shared_preferences` initially; SQLite/Drift only if complexity warrants | Keep MVP light |
-| Image picking | Image Picker or camera package | Pending; choose from camera/gallery MVP behaviour |
-| Backend validation | Pydantic v2 + pydantic-settings | Accepted; contracts, config, AI output validation |
-| Backend test tooling | pytest (+ `TestClient`, `httpx.MockTransport`) | **Accepted**; suite is offline and credential-free |
-| Tests | Flutter test; pytest | Standard testing tools |
-| Containerization | None initially | Docker not needed for a local academic demo |
+| Geographic scope | Tagaytay City, Philippines | **Accepted.** Backend-authoritative boundary |
+| Mobile | Flutter + Dart, Android-first | Accepted; Discover name search implemented, other screens pending |
+| Backend | FastAPI + Python 3.12 (`uv`) | Accepted; local only |
+| Backend database | None | Deliberately excluded |
+| Boundary | Checked-in OSM GeoJSON + provenance | Accepted (D-013); no invented coordinates |
+| Place data | Geoapify Places and Place Details | Accepted (D-011); Search and Details passed live smoke on 2026-12-01 |
+| Geocoding | Geoapify Geocoding | **Deferred**; not a submission feature |
+| Maps | `flutter_map` 8.4.x + `latlong2` 0.10.x with Geoapify `osm-carto` raster tiles | **Implemented**; Discover list/map and Details map; offline-tested. Live tiles pending a public map key |
+| AI vision | Gemini API via `google-genai` 3.6.1, `gemini-3.5-flash-lite` | **Integrated; offline suite + one live synthetic smoke.** Model is configurable; real-photo accuracy unverified |
+| Image validation | Pillow 13 | Required to decode and verify uploads, not just trust MIME types |
+| Backend HTTP | `httpx` async | Accepted; used by Geoapify client |
+| Backend contracts | Pydantic v2 + pydantic-settings | Accepted |
+| Backend tests | pytest, `httpx.MockTransport`, FastAPI TestClient | Accepted; 263 offline tests |
+| Flutter HTTP | `package:http` 1.6.0 + `http_parser` 4.1.2 | Accepted for Search, Details, and multipart Identify; injectable client and `MockClient` tests, no second networking layer |
+| Flutter image input | `image_picker` 1.2.4 | Accepted; system camera/photo picker, no Android camera or storage permission. Real-device capture unverified |
+| Flutter local storage | `shared_preferences` 2.5.6 | Accepted for Favorites only; one JSON array, no database, device-local with no sync. Compare is memory-only |
+| Flutter map | `flutter_map` 8.4.x (Dart SDK 3.6+, Flutter 3.27+), `latlong2` 0.10.x | Accepted for raster map tiles with markers and camera fitting; no Google Maps SDK. Requires a separate public Geoapify map key |
+| Map tiles | Geoapify `osm-carto` raster, zoom 0–20 | Verified URL `https://maps.geoapify.com/v1/tile/osm-carto/{z}/{x}/{y}.png?apiKey=...`; attribution required |
+| Flutter state | `StatefulWidget`/`ChangeNotifier` first | Keep MVP light; no framework by default. Shared `FavoritesStore`, `CompareStore`, and `LocationStore` in `HomeShell` |
+| Flutter navigation | Built-in `NavigationBar` + `IndexedStack`; plain `Navigator` for details | Implemented for four destinations and full-screen details; no routing package |
+| Device location | `geolocator` 14.1.2 | Foreground-only, opt-in, one-shot current position for straight-line distance labels in Discover, Details, and Compare. No background location, streams, history, persistence, backend transmission, or search ordering |
 
-## Geoapify considerations
+## Geoapify facts used by the submission
 
-Verified against official Geoapify documentation on **2026-11-29** and re-verified for Place
-Details and nearby discovery on **2026-11-30**. Re-verify before each integration slice; provider
-docs, pricing, and limits change.
+Verified against official documentation on 2026-11-29/30; map tile and `flutter_map` facts were
+re-verified on 2026-12-03. Re-verify before relying on provider details.
 
-### APIs used
-- **Places API** — `GET /v2/places` (and `POST /v2/places` for an inline polygon filter, used by
-  place search and nearby). `categories` is required, accepts 1–100 hierarchical keys, and
-  matches any of them (OR); a parent key includes its children. At least one spatial control
-  (`filter` or `bias`) is required. `filter` supports
-  `circle:lon,lat,radiusMeters` (radius in metres), `rect:lon1,lat1,lon2,lat2`, `place:<placeId>`,
-  `geometry:<id>`, `countrycode:<codes>`, and inline polygons via POST. `bias=proximity` orders by
-  distance and adds `properties.distance` in metres; other biases prioritise without excluding.
-  `limit` ≤ 500; credits are charged per results returned (1 credit for up to 20). Nearby keeps the
-  inline polygon and applies its radius locally because a POST body accepts one structured filter.
-- **Geocoding API** — `GET /v1/geocode/search` (free-text or structured), and
-  `GET /v1/geocode/autocomplete` for partial text. Both accept `filter`/`bias` and `countrycodes`.
-- **Place Details API** — `GET /v2/place-details`; one lookup method: `id` (3–2048 chars,
-  recommended), `lat`+`lon`, or `osm_id`+`osm_type`; `features` defaults to `details`. The response
-  is a GeoJSON `FeatureCollection`; `properties` include `place_id`, name, address, categories,
-  `lat`/`lon`, and optional `website`, `opening_hours`, `description`. Implemented backend-side by
-  provider id (D-019).
-- **Map tiles** — raster `/v1/tile/{style}/{z}/{x}/{y}@2x.png`; `style.json` for vector clients.
+- **Places search:** `POST /v2/places` with mapped hierarchical `categories` (OR semantics), a
+  Tagaytay inline polygon filter, optional `name`, bounded `limit`, optional proximity `bias`.
+  `limit` max 500, default 20; app cap is 50.
+- **Place Details:** `GET /v2/place-details` by `id`; omit `features` so default `details` applies.
+  Response properties include name, address, categories, `lat`/`lon`, and optional website,
+  opening-hours text, and description.
+- **No documented ratings, review counts, reviews, price level, or place photos.** Do not fabricate.
+- **Attribution:** "© OpenStreetMap contributors" always; "Powered by Geoapify" on the Free plan.
+- **Credits:** Free plan 3,000/day, about 5 requests/second; Places about 1 credit per 20 results;
+  Details 1 credit for `details`.
+- **Map tiles:** Geoapify `osm-carto` raster tiles at
+  `https://maps.geoapify.com/v1/tile/osm-carto/{z}/{x}/{y}.png`, zoom 0–20. Free-plan attribution:
+  "Powered by Geoapify" and "© OpenStreetMap contributors". `osm-carto` does not use OpenMapTiles,
+  so no OpenMapTiles credit is required for this style.
+- **Keys:** backend Geoapify Places/details and Gemini keys stay private. The map uses a **separate
+  public** `GEOAPIFY_MAP_API_KEY` supplied to Flutter through `--dart-define`; it is extractable and
+  must never be the backend Places key. A missing key produces a configuration message, not a crash.
 
-### Capability gaps versus the original Google assumption
-- No documented **ratings**, **rating counts**, **review text**, or **place photos** in Places or
-  Place Details. These product fields are therefore out of MVP scope.
-- Category keys are OSM-derived and hierarchical (833 keys verified 2026-11-30), so our eight app
-  categories use an explicit mapping layer (`services/categories.py`). Broad parents are chosen for
-  recall and leaves for precision; the mapping is not a guarantee of exact place type.
-- Opening hours, contact details, and facilities exist only where OSM has them — often missing.
-- Coverage/accuracy in Tagaytay depends on OpenStreetMap volunteers, so empty results mean "not in
-  the data", not "does not exist".
+Geocoding, autocomplete, routing, circle/radius filtering, and the nearby endpoint are **deferred**
+and must not be added to submission flows. Existing nearby code remains but is not a product surface.
+Interactive map/list discovery is in scope under D-027, and foreground location with straight-line
+distance labels is in scope under D-029. Do not extend either into routing, navigation, background
+tracking, or location-based search ordering.
 
-### Usage, cost, and access
-- Free plan: **3,000 credits/day**, up to **5 requests/second**; requests over the limit may be
-  refused with HTTP 429. Exceeding usage repeatedly can lead to plan enforcement.
-- Places: ~1 credit per 20 places returned (so keep `limit` small). Place Details: 1 credit for
-  `details` plus 1 per extra feature. Geocoding: 1 credit per request.
-- Placing API requests among multiple accounts/projects to stay inside a cheaper plan is prohibited
-  by Geoapify's terms.
-- A credit card is not required to start on the Free plan.
+## Gemini status
 
-### Attribution (required, not optional)
-- **© OpenStreetMap contributors** (ODbL) — always, for any OSM-derived place or map data.
-- **Powered by Geoapify** — required on the Free plan.
-- **© OpenMapTiles** — for map styles built on the OpenMapTiles schema (i.e. not `osm-carto`).
-- `style.json`-initialized maps add attribution automatically; if hidden or replaced, we must render
-  it ourselves. Place responses include a `datasource` block with attribution text to surface.
-
-### Caching and retention
-- Geoapify's Places documentation currently advertises "cache/store results with no limits", unlike
-  Google Places' storage restrictions. **Re-verify before designing any caching feature**, and keep
-  ODbL attribution/share-alike obligations for derived data in mind.
-- The MVP does not cache provider place data on the backend; in-session reuse only.
-
-### Key security
-- Backend keys: keep in `api/.env` (git-ignored), restrict to server IP addresses where possible.
-- Client map key: separate key, public by nature, supplied via `--dart-define`.
-- Geoapify documents **IP address, HTTP referrer, and allowed origin** restrictions. There is no
-  documented Android app-package restriction, so a mobile tile key cannot be bound to the app and
-  must be treated as extractable. Do not describe it as secure.
-- Keys are not API-scoped: any project key works with any Geoapify API. Separate keys exist for
-  restriction and rotation, not capability.
-
-## Gemini (AI provider candidate — Pending)
-- Verify the current stable model ID, image input support, structured output support, quotas,
-  pricing, and data-use terms at implementation time. None of that is established by this document.
-- Keep AI calls in the backend; validate output against a Pydantic schema; treat model output as
+- The submission uses the maintained `google-genai` Python SDK via `client.aio.models`.
+- The default model is `gemini-3.5-flash-lite`, verified on 2026-12-01 as image-capable with
+  structured outputs. It is configurable through `AI_MODEL`.
+- Images are passed as inline bytes (`types.Part.from_bytes`) with a 30-second default call budget.
+- Structured output uses a Pydantic `ImageClues` schema; the result is re-validated and treated as
   untrusted.
-- Vision model extracts clues; it never determines a verified address or coordinates.
-- Do not send provider (OSM/Geoapify) place records to the model to generate derivative content
-  unless current terms allow it and `DECISIONS.md` is updated.
+- Gemini supplies clues only, never addresses, coordinates, hours, or candidate facts.
+- Calls stay backend-only; provider failures become `ai_error` without provider text.
+- Do not send Geoapify/OSM place records to Gemini for derivative content without updated terms and
+  decision-log approval.
+- Live Search and Place Details passed on 2026-12-01. One live Identify smoke test also passed with
+  a synthetic sign image; real-photo accuracy remains unverified. See `PROJECT_SETUP.md`.
 
-## Avoid in MVP
-- Firebase, Supabase, PostgreSQL, backend SQLite, ORM, Redis, Docker.
+## Backend dependency additions
+
+`google-genai` supplies the maintained Gemini SDK and structured output support. `Pillow` decodes
+and verifies uploaded images; accepting a declared MIME type alone would be unsafe. Both were added
+through `uv add` and locked in `uv.lock`. `python-multipart` is already provided by
+`fastapi[standard]` for multipart uploads.
+
+## Flutter dependency policy
+
+Current dependencies include `flutter`, `cupertino_icons`, `http`, `http_parser`, `image_picker`,
+`shared_preferences`, `flutter_map`, `latlong2`, `geolocator`, and dev/test lints. The retained flows
+need camera/gallery access, local key-value storage, map rendering, and opt-in foreground location.
+`geolocator` is the maintained Flutter Favorite with Android FusedLocationProvider support and the
+permission/settings distinctions this slice needs; no second location plugin is installed. Each
+addition requires:
+1. A concrete need in the current vertical slice.
+2. A stated reason and simpler alternative.
+3. Developer approval.
+4. A note here and in the decision log when it has architectural consequences.
+
+Do not add routing, geocoding, recommendation, database, authentication, state-management, or Google
+Maps frameworks for the submission.
+
+## Avoid in the submission
+
+- Firebase, Supabase, PostgreSQL, SQLite, ORM, Redis, Docker.
 - Authentication frameworks.
-- A second HTTP client or a second test framework.
-- Complex event buses or microservices.
-- Generic repository abstractions that do not solve an actual problem.
-- Google Maps/Places SDKs — no longer the provider.
+- A second backend HTTP client or second test framework.
+- Google Maps SDK/API, routing, geocoding, nearby UI, radius filters.
+- AI chat, agents, fine-tuning, natural-language search.
+- Generic abstractions, event buses, microservices, or codegen without a current need.

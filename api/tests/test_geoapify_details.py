@@ -50,6 +50,7 @@ def test_request_uses_get_place_details_with_id_and_api_key() -> None:
         captured["method"] = request.method
         captured["path"] = request.url.path
         captured["params"] = dict(request.url.params)
+        captured["api_key"] = request.headers["x-api-key"]
         captured["body"] = request.content
         return httpx.Response(200, json=_payload())
 
@@ -57,7 +58,8 @@ def test_request_uses_get_place_details_with_id_and_api_key() -> None:
 
     assert captured["method"] == "GET"
     assert captured["path"] == "/v2/place-details"
-    assert captured["params"] == {"id": PLACE_ID, "apiKey": API_KEY}
+    assert captured["params"] == {"id": PLACE_ID}
+    assert captured["api_key"] == API_KEY
     # The documented default features=details is used; no extra paid feature is requested.
     assert "features" not in captured["params"]
     assert captured["body"] == b""
@@ -67,7 +69,7 @@ def test_uses_a_separate_details_key_when_configured() -> None:
     captured: dict[str, str] = {}
 
     def handler(request: httpx.Request) -> httpx.Response:
-        captured["api_key"] = request.url.params["apiKey"]
+        captured["api_key"] = request.headers["x-api-key"]
         return httpx.Response(200, json=_payload())
 
     _run_details(
