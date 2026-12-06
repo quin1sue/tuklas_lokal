@@ -1,16 +1,18 @@
 # Tuklas Lokal — Submission MVP
 
-**Status:** Frozen 2026-12-01, amended 2026-12-03 for map/list discovery, the Details map, and
-foreground location/distance. See [`PRD.md`](PRD.md) for product requirements,
-[`ROADMAP.md`](ROADMAP.md) for order, D-021 for the scope freeze, D-027 for maps, and D-029 in
-[`DECISIONS.md`](DECISIONS.md) for location/distance.
+**Status:** Frozen 2026-12-01, amended 2026-12-03 for map/list discovery, the Details map,
+foreground location/distance, and one optional provider image, and 2026-12-06 for one explicit
+walking/driving route. See [`PRD.md`](PRD.md) for product requirements, [`ROADMAP.md`](ROADMAP.md)
+for order, D-021 for the scope freeze, D-027 for maps, D-029 for location/distance, D-031 for place
+images, and D-032 for routing in [`DECISIONS.md`](DECISIONS.md).
 
 ## Objective
 
 Deliver a demonstrable Android-first app for **Tagaytay City only**, backed by a local FastAPI
 service. The mandatory centerpiece is AI photo identification. Search, place details, local
-Favorites, local Compare, and map/list discovery complete the demo. There are no accounts, database,
-cloud sync, nearby discovery UI, geocoding, routing, or recommendation engine.
+Favorites, local Compare, map/list discovery, and one explicit walking/driving route complete the
+demo. There are no accounts, database, cloud sync, nearby discovery UI, geocoding, turn-by-turn
+navigation, or recommendation engine.
 
 The backend is authoritative for the Tagaytay boundary and for all place facts. Gemini supplies
 image clues only. Geoapify supplies candidate/place records.
@@ -40,14 +42,21 @@ image clues only. Geoapify supplies candidate/place records.
     place card. Map/List switching preserves the query and results.
   - Opt-in foreground location may show straight-line distances on results. It is not sent to the
     search endpoint, does not order results, and is never required. No nearby endpoint is used;
-    there is no radius control, routing, or geocoding in the submission.
+    there is no radius control, routing from Discover, or geocoding.
 
 - **C. Place details**
   - `GET /api/v1/places/{provider_place_id}`.
   - Display only fields the backend supplies; missing optional fields are honest.
+  - Display at most one optional image from Geoapify's documented place media metadata, with source
+    attribution, loading, missing, and failed states. No galleries or additional image providers.
   - Display a compact location map centered on provider coordinates and a straight-line distance
     when shared location is available.
-  - Display OSM/Geoapify attribution for place data and map tiles.
+  - Offer a user-initiated Walking or Driving route. Reuse the shared foreground location, request
+    permission only after that action, call `POST /api/v1/routes`, draw the real route on the map
+    with origin/destination markers, and show route distance, estimated duration, profile, loading,
+    retry, no-route, permission, and clear states. Keep route distance distinct from straight-line
+    distance.
+  - Display OSM/Geoapify attribution for place data, routes, and map tiles.
 
 - **D. Favorites — local only**
   - Add/remove and view saved places.
@@ -79,8 +88,8 @@ If time runs short, cut polish and breadth before cutting A–E.
 
 ### Deferred / out of scope
 
-- Routing, turn-by-turn navigation, route calculation, geocoding, and location-based search
-  ordering.
+- Turn-by-turn or voice navigation, route history, multiple destinations, offline routing,
+  geocoding, and location-based search ordering.
 - Nearby discovery as a product surface. The existing code is **implemented but deferred**; no UI,
   no new work, and no milestone.
 - Geocoding, address search, manual location search, radius/distance filters.
@@ -88,26 +97,29 @@ If time runs short, cut polish and breadth before cutting A–E.
 - Favorites/Compare backends.
 - Authentication, accounts, database, cloud persistence.
 - Pagination, caching, rate-limiting infrastructure.
-- Reviews, ratings, price levels, user photos, provider photos.
+- Reviews, ratings, price levels, user photos, image galleries, and multiple provider images. The
+  single optional provider image from D-031 is in scope.
 - AI chat, multi-agent workflows, fine-tuning, complex ranking.
 - Public hosting, iOS/web polish.
 
-## Backend status — verified against code on 2026-12-01
+## Backend status — verified against code on 2026-12-06
 
 | Capability | Status | Evidence / limitation |
 |---|---|---|
 | FastAPI foundation, settings, logging, error envelope | **Verified offline** | App creates, health route exists, tests pass |
 | Tagaytay boundary + `GET /api/v1/scope/check` | **Verified offline** | Checked-in OSM polygon, point-in-polygon, tests |
 | `GET /api/v1/places/search` | **Verified offline + live smoke** | Name/category search, boundary enforcement, normalized results, and errors; live `Picnic Grove` request passed |
-| `GET /api/v1/places/{provider_place_id}` | **Verified offline + live smoke** | Provider-id details, boundary check, normalized fields, and errors; live Details request passed |
+| `GET /api/v1/places/{provider_place_id}` | **Verified offline + live smoke** | Provider-id details, boundary check, normalized fields, optional validated image metadata, and errors; live Details request passed |
 | `GET /api/v1/discover/nearby` | **Implemented, deferred** | Code and tests exist, but it is outside the submission and must not be extended |
 | `POST /api/v1/identify` + AI workflow | **Implemented; offline suite + live smoke** | Image validation, Gemini clue schema/client, bounded Geoapify retrieval, deterministic ranking, and errors; live smoke used a synthetic sign image, so real-photo accuracy is unverified |
+| `POST /api/v1/routes` | **Implemented; offline suite + live provider check** | Walking/driving profiles, destination-only Tagaytay check, normalized LineString, distance/time, attribution, no-route and provider errors; physical-device route unverified |
 | CORS middleware | **Not configured** | Native Android does not require CORS; needed only for a browser/Flutter-web client |
 | Android local-network readiness | **Configured; device run unverified** | `INTERNET` is in the main manifest; debug permits local cleartext HTTP and release does not; see setup |
 
-The backend test suite is **263 passed** offline as of 2026-12-01. It covers search, details, scope,
+The backend test suite is **326 passed** offline as of 2026-12-06. It covers search, details, scope,
 AI image validation, Gemini output parsing and failures, candidate retrieval/ranking, Identify API
-outcomes, nearby (deferred), categories, and provider errors. Separately, one live Identify smoke
+outcomes, walking/driving route validation and normalization, nearby (deferred), categories, and
+provider errors. Separately, one live Identify smoke
 test passed with real Gemini and Geoapify credentials on 2026-12-01 using a synthetic sign image;
 real-photo accuracy remains unverified.
 
@@ -140,6 +152,15 @@ real-photo accuracy remains unverified.
   still works when location is denied. (offline tests; device prompts pending)
 - [x] Details show only supplied fields, a compact location map, straight-line distance, and provider
   attribution.
+- [x] Details show one optional provider image when supplied, with source attribution and loading,
+  missing, and failure fallbacks; Compare reuses the same cached image. (offline tests; Tagaytay
+  provider coverage unverified)
+- [x] An explicit Details action offers Walking or Driving, reuses or requests foreground location
+  only after that choice, draws the provider route with origin/destination markers, and shows route distance,
+  duration, loading, no-route, retry, and clear states. (offline tests; physical-device route pending)
+- [x] Route distance is labelled separately from straight-line distance.
+- [x] Route destination scope is enforced in the backend without rejecting an origin outside
+  Tagaytay. (offline tests)
 - [x] Search empty, network, timeout, quota, and provider-error states are handled. (Flutter Search slice; other flows pending)
 
 ### Favorites and Compare — mandatory, local only
@@ -152,7 +173,7 @@ real-photo accuracy remains unverified.
   otherwise.
 
 ### Device location and distance — mandatory
-- [x] Location permission is requested only after an explicit Discover action.
+- [x] Location permission is requested only after an explicit distance or route action.
 - [x] Denied, permanently denied, services-disabled, requesting, unavailable, and error states are
   distinct.
 - [x] Only foreground coarse/fine location permissions are declared; no background tracking.
@@ -171,9 +192,10 @@ real-photo accuracy remains unverified.
 
 ## Definition of done
 
-The submission is done when the mandatory A–E flows work end-to-end in a stable Android demo, the
-AI path uses Gemini plus Geoapify without inventing place facts, local Favorites and Compare survive
-normal use, the Tagaytay boundary is enforced by the backend, and the documented setup/tests match
-the code. The backend Search, Details, and Identify plumbing are live-verified, and Flutter name
-search is implemented. The remaining Flutter flows, Android device run, and a real-photo Identify
-accuracy test are still required and must not be described as complete.
+The submission is done when the mandatory A–E flows and one explicit walking/driving route work
+end-to-end in a stable Android demo, the AI path uses Gemini plus Geoapify without inventing place
+facts, local Favorites and Compare survive normal use, the Tagaytay boundary is enforced by the
+backend, and the documented setup/tests match the code. Backend Search, Details, Identify, and
+Routing plumbing are live-verified; Flutter flows are implemented and offline-tested. An Android
+device run and a real-photo Identify accuracy test are still required and must not be described as
+complete.

@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
+import 'package:latlong2/latlong.dart';
 
 import '../api/backend_api_client.dart';
 import '../config/map_tile_config.dart';
 import '../models/place_details.dart';
 import '../models/place_search_response.dart';
+import '../models/route_plan.dart';
 import '../services/location_store.dart';
 import '../theme/app_theme.dart';
 import '../utils/geo_distance.dart';
@@ -12,6 +14,8 @@ import '../widgets/category_icon.dart';
 import '../widgets/category_pill.dart';
 import '../widgets/message_state_view.dart';
 import '../widgets/place_map.dart';
+import '../widgets/place_photo.dart';
+import '../widgets/route_section.dart';
 
 enum _DetailsStatus { loading, success, error }
 
@@ -28,6 +32,7 @@ class PlaceDetailsScreen extends StatefulWidget {
     this.locationStore,
     this.mapConfig = const MapTileConfig(),
     this.mapTileProvider,
+    this.imageProviderBuilder,
   });
 
   /// The exact id from the selected Search result. It is passed to the backend unchanged.
@@ -44,6 +49,9 @@ class PlaceDetailsScreen extends StatefulWidget {
   /// Injectable only for offline map tests; production uses flutter_map's network provider.
   final TileProvider? mapTileProvider;
 
+  /// Injectable only for offline image tests; production uses Flutter's network image cache.
+  final PlaceImageProviderBuilder? imageProviderBuilder;
+
   @override
   State<PlaceDetailsScreen> createState() => _PlaceDetailsScreenState();
 }
@@ -56,6 +64,8 @@ class _PlaceDetailsScreenState extends State<PlaceDetailsScreen> {
   PlaceDetailResponse? _response;
   String? _errorMessage;
   int _requestId = 0;
+  RoutePlan? _route;
+  int _routeRevision = 0;
 
   @override
   void initState() {
@@ -122,6 +132,16 @@ class _PlaceDetailsScreenState extends State<PlaceDetailsScreen> {
     _fetch();
   }
 
+  void _handleRouteChanged(RoutePlan? route) {
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _route = route;
+      _routeRevision++;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -172,8 +192,13 @@ class _PlaceDetailsScreenState extends State<PlaceDetailsScreen> {
               child: _DetailsBody(
                 response: _response!,
                 locationStore: widget.locationStore,
+                apiClient: _apiClient,
                 mapConfig: widget.mapConfig,
                 mapTileProvider: widget.mapTileProvider,
+                imageProviderBuilder: widget.imageProviderBuilder,
+                route: _route,
+                routeRevision: _routeRevision,
+                onRouteChanged: _handleRouteChanged,
               ),
             ),
           ),
@@ -186,14 +211,24 @@ class _DetailsBody extends StatelessWidget {
   const _DetailsBody({
     required this.response,
     required this.locationStore,
+    required this.apiClient,
     required this.mapConfig,
+    required this.route,
+    required this.routeRevision,
+    required this.onRouteChanged,
     this.mapTileProvider,
+    this.imageProviderBuilder,
   });
 
   final PlaceDetailResponse response;
   final LocationStore? locationStore;
+  final BackendApiClient apiClient;
   final MapTileConfig mapConfig;
   final TileProvider? mapTileProvider;
+  final PlaceImageProviderBuilder? imageProviderBuilder;
+  final RoutePlan? route;
+  final int routeRevision;
+  final ValueChanged<RoutePlan?> onRouteChanged;
 
   String _distanceLabel(PlaceDetail place) {
     final LocationStore? store = locationStore;
@@ -235,10 +270,25 @@ class _DetailsBody extends StatelessWidget {
       category: place.category,
       address: place.address,
     );
+    final List<LatLng> routePoints =
+        route?.points
+            .map((RoutePoint point) => LatLng(point.latitude, point.longitude))
+            .toList(growable: false) ??
+        const <LatLng>[];
+    final RoutePoint? routeOrigin = route?.points.isNotEmpty == true
+        ? route!.points.first
+        : null;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
+        PlacePhoto(
+          key: const Key('details-photo'),
+          image: place.image,
+          imageProviderBuilder: imageProviderBuilder,
+          semanticLabel: 'Photo of ${place.name}',
+        ),
+        const SizedBox(height: AppSpacing.md),
         _DetailsHeader(place: place, area: response.area),
         if (description != null && description.isNotEmpty) ...<Widget>[
           const SizedBox(height: AppSpacing.lg),
@@ -247,6 +297,14 @@ class _DetailsBody extends StatelessWidget {
             child: Text(description, style: text.bodyMedium),
           ),
         ],
+        const SizedBox(height: AppSpacing.lg),
+        RouteSection(
+          key: const Key('details-route-section'),
+          place: place,
+          apiClient: apiClient,
+          locationStore: locationStore,
+          onRouteChanged: onRouteChanged,
+        ),
         const SizedBox(height: AppSpacing.lg),
         _Section(
           title: 'Location',
@@ -259,6 +317,11 @@ class _DetailsBody extends StatelessWidget {
               selectedPlaceId: mapPlace.providerPlaceId,
               tileProvider: mapTileProvider,
               fitPadding: const EdgeInsets.all(56),
+              routePoints: routePoints,
+              routeOrigin: routeOrigin == null
+                  ? null
+                  : LatLng(routeOrigin.latitude, routeOrigin.longitude),
+              routeRevision: routeRevision,
             ),
           ),
         ),
@@ -275,7 +338,7 @@ class _DetailsBody extends StatelessWidget {
               const Divider(),
               _InfoRow(
                 icon: Icons.straighten,
-                label: 'Distance',
+                label: 'Straight-line distance',
                 value: distance,
               ),
               const Divider(),
@@ -301,8 +364,9 @@ class _DetailsBody extends StatelessWidget {
         ),
         const SizedBox(height: AppSpacing.md),
         Text(
-          'Distances are straight-line estimates from your current location, '
-          'not walking or driving distance. Provider fields are shown only when '
+          'The straight-line distance is a direct estimate from your current '
+          'location. A route distance is different: it follows the provider’s '
+          'walking or driving path. Provider fields are shown only when '
           'supplied.',
           style: text.bodySmall?.copyWith(color: AppColors.textSecondary),
         ),

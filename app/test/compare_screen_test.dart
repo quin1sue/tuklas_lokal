@@ -11,8 +11,10 @@ import 'package:tuklas_lokal/services/compare_store.dart';
 import 'package:tuklas_lokal/services/device_location_service.dart';
 import 'package:tuklas_lokal/services/location_store.dart';
 import 'package:tuklas_lokal/theme/app_theme.dart';
+import 'package:tuklas_lokal/widgets/place_photo.dart';
 
 import 'support/favorites_fakes.dart';
+import 'support/image_fakes.dart';
 import 'support/location_fakes.dart';
 
 const _jsonHeaders = {'content-type': 'application/json; charset=utf-8'};
@@ -24,6 +26,7 @@ String _detailsBody(
   String? description = 'A place worth visiting.',
   String? openingHours = 'Daily 6 AM - 6 PM',
   String? website = 'https://example.test/place',
+  String? imageUrl,
 }) {
   return jsonEncode(<String, Object?>{
     'place': <String, Object?>{
@@ -36,6 +39,13 @@ String _detailsBody(
       'website': website,
       'opening_hours': openingHours,
       'description': description,
+      'image': imageUrl == null
+          ? null
+          : <String, Object?>{
+              'url': imageUrl,
+              'attribution': '© OpenStreetMap contributors',
+              'source_url': 'https://www.openstreetmap.org/copyright',
+            },
     },
     'area': 'Tagaytay City',
     'attribution': <String>[
@@ -60,6 +70,7 @@ Widget _app(
   BackendApiClient client, {
   VoidCallback? onBrowseDiscover,
   LocationStore? locationStore,
+  PlaceImageProviderBuilder? imageProviderBuilder,
 }) {
   return MaterialApp(
     theme: buildAppTheme(),
@@ -68,6 +79,7 @@ Widget _app(
       onBrowseDiscover: onBrowseDiscover ?? () {},
       locationStore: locationStore,
       apiClient: client,
+      imageProviderBuilder: imageProviderBuilder,
     ),
   );
 }
@@ -242,6 +254,76 @@ void main() {
     expect(paths.length, 3);
   });
 
+  testWidgets('shows each column image and an honest placeholder', (
+    tester,
+  ) async {
+    final store = _storeWith(<String>['place-1', 'place-2']);
+    addTearDown(store.dispose);
+
+    await tester.pumpWidget(
+      _app(
+        store,
+        _client((request) async {
+          final id = request.url.pathSegments.last;
+          return http.Response(
+            _detailsBody(
+              id,
+              imageUrl: id == 'place-1'
+                  ? 'https://upload.wikimedia.org/wikipedia/commons/place.jpg'
+                  : null,
+            ),
+            200,
+            headers: _jsonHeaders,
+          );
+        }),
+        imageProviderBuilder: (_) => MemoryImage(transparentImageBytes),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+
+    expect(find.byKey(PlacePhoto.imageKey), findsOneWidget);
+    expect(find.byKey(PlacePhoto.placeholderKey), findsOneWidget);
+    expect(find.byKey(PlacePhoto.attributionKey), findsOneWidget);
+    expect(
+      find.text('Image source: © OpenStreetMap contributors'),
+      findsOneWidget,
+    );
+    expect(find.byKey(PlacePhoto.sourceKey), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('shows a Compare image fallback without breaking the columns', (
+    tester,
+  ) async {
+    final store = _storeWith(<String>['place-1', 'place-2']);
+    addTearDown(store.dispose);
+
+    await tester.pumpWidget(
+      _app(
+        store,
+        _client(
+          (request) async => http.Response(
+            _detailsBody(
+              request.url.pathSegments.last,
+              imageUrl: 'https://example.test/place.jpg',
+            ),
+            200,
+            headers: _jsonHeaders,
+          ),
+        ),
+        imageProviderBuilder: (_) => FailingTestImageProvider(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(PlacePhoto.errorKey), findsNWidgets(2));
+    expect(find.text('Photo unavailable'), findsNWidgets(2));
+    expect(find.text('Picnic Grove'), findsOneWidget);
+    expect(find.text("People's Park"), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('shows Details loading and then the loaded values', (
     tester,
   ) async {
@@ -410,18 +492,24 @@ void main() {
         store,
         _client(
           (request) async => http.Response(
-            _detailsBody(request.url.pathSegments.last),
+            _detailsBody(
+              request.url.pathSegments.last,
+              imageUrl: 'https://example.test/place.jpg',
+            ),
             200,
             headers: _jsonHeaders,
           ),
         ),
+        imageProviderBuilder: (_) => MemoryImage(transparentImageBytes),
       ),
     );
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
 
     expect(tester.takeException(), isNull);
     expect(find.text('3 places selected'), findsOneWidget);
     expect(find.text('Picnic Grove'), findsOneWidget);
+    expect(find.byKey(PlacePhoto.imageKey), findsNWidgets(3));
   });
 
   testWidgets('shows the same straight-line distance for each place', (

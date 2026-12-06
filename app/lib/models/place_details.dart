@@ -1,5 +1,61 @@
 import 'app_category.dart';
 
+/// Optional single provider image, already validated as HTTPS by the backend.
+///
+/// The image is never synthesized locally. A malformed or unsafe optional image object is ignored
+/// rather than failing the entire place: the screen can still show every other Details field.
+class PlaceImage {
+  const PlaceImage({required this.url, this.attribution, this.sourceUrl});
+
+  final String url;
+  final String? attribution;
+  final String? sourceUrl;
+
+  static PlaceImage? tryParse(Object? value) {
+    if (value is! Map<String, dynamic>) {
+      return null;
+    }
+    final Object? url = value['url'];
+    if (url is! String || !_isSafeHttpsUrl(url)) {
+      return null;
+    }
+    return PlaceImage(
+      url: url.trim(),
+      attribution: _optionalString(value['attribution']),
+      sourceUrl: _safeHttpsUrl(value['source_url']),
+    );
+  }
+
+  static bool _isSafeHttpsUrl(String value) {
+    final String trimmed = value.trim();
+    if (trimmed.isEmpty ||
+        trimmed.length > 2048 ||
+        trimmed.contains(RegExp(r'\s'))) {
+      return false;
+    }
+    final Uri? uri = Uri.tryParse(trimmed);
+    return uri != null &&
+        uri.scheme.toLowerCase() == 'https' &&
+        uri.host.isNotEmpty &&
+        uri.userInfo.isEmpty;
+  }
+
+  static String? _safeHttpsUrl(Object? value) {
+    if (value is! String) {
+      return null;
+    }
+    return _isSafeHttpsUrl(value) ? value.trim() : null;
+  }
+
+  static String? _optionalString(Object? value) {
+    if (value is! String) {
+      return null;
+    }
+    final String trimmed = value.trim();
+    return trimmed.isEmpty ? null : trimmed;
+  }
+}
+
 /// One normalized place returned by `GET /api/v1/places/{provider_place_id}`.
 ///
 /// The provider id is opaque: this class preserves whichever value the backend returned instead of
@@ -16,6 +72,7 @@ class PlaceDetail {
     this.website,
     this.openingHours,
     this.description,
+    this.image,
   });
 
   final String providerPlaceId;
@@ -27,6 +84,7 @@ class PlaceDetail {
   final String? website;
   final String? openingHours;
   final String? description;
+  final PlaceImage? image;
 
   factory PlaceDetail.fromJson(Map<String, dynamic> json) {
     final Object? id = json['provider_place_id'];
@@ -60,6 +118,7 @@ class PlaceDetail {
       website: _optionalString(website, 'website'),
       openingHours: _optionalString(openingHours, 'opening_hours'),
       description: _optionalString(description, 'description'),
+      image: PlaceImage.tryParse(json['image']),
     );
   }
 

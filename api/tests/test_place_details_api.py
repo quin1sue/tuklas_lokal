@@ -11,7 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from api.core.errors import AppError
-from api.integrations.geoapify import ProviderPlaceDetail
+from api.integrations.geoapify import ProviderPlaceDetail, ProviderPlaceImage
 from api.main import app
 from api.routers.places import get_places_client
 
@@ -28,6 +28,13 @@ INSIDE = ProviderPlaceDetail(
     website="https://example.com/olivarez-plaza",
     opening_hours="Mo-Su 10:00-21:00",
     description="A synthetic fixture place.",
+    image=ProviderPlaceImage(
+        url="https://upload.wikimedia.org/wikipedia/commons/example.jpg",
+        source_reference="Category:Olivarez Plaza",
+        attribution="© OpenStreetMap contributors",
+        source_url="https://www.openstreetmap.org/copyright",
+        license="Open Database License",
+    ),
 )
 OUTSIDE = ProviderPlaceDetail(
     provider_place_id="test-place-alfonso",
@@ -98,9 +105,39 @@ def test_details_returns_a_normalized_place_with_attribution(
     assert place["website"] == "https://example.com/olivarez-plaza"
     assert place["opening_hours"] == "Mo-Su 10:00-21:00"
     assert place["description"] == "A synthetic fixture place."
+    assert place["image"] == {
+        "url": "https://upload.wikimedia.org/wikipedia/commons/example.jpg",
+        "attribution": (
+            "Wikimedia Commons: Category:Olivarez Plaza · © OpenStreetMap "
+            "contributors · License: Open Database License"
+        ),
+        "source_url": "https://www.openstreetmap.org/copyright",
+    }
     # Raw provider fields must not be part of the public contract.
     assert "categories" not in place
     assert "datasource" not in place
+    assert "wiki_and_media" not in place
+
+
+def test_details_without_an_image_remains_valid(
+    api: TestClient, fake_client: FakePlaceDetailsClient
+) -> None:
+    fake_client.detail = ProviderPlaceDetail(
+        provider_place_id="test-place-olivarez",
+        name="Olivarez Plaza",
+        categories=("commercial.shopping_mall",),
+        address="Tagaytay - Nasugbu Hwy, Tagaytay",
+        latitude=14.1175347,
+        longitude=120.9619564,
+        website=None,
+        opening_hours=None,
+        description=None,
+    )
+
+    response = api.get("/api/v1/places/test-place-olivarez")
+
+    assert response.status_code == 200
+    assert response.json()["place"]["image"] is None
 
 
 def test_details_rejects_a_malformed_identifier_without_calling_the_provider(

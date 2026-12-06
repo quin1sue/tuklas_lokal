@@ -25,6 +25,11 @@ Map<String, dynamic> _fullPlace() {
     'website': 'https://example.com/picnic-grove',
     'opening_hours': 'Mo-Su 08:00-17:00',
     'description': 'A hillside park with views of Taal Lake.',
+    'image': <String, Object?>{
+      'url': 'https://upload.wikimedia.org/wikipedia/commons/picnic-grove.jpg',
+      'attribution': 'Wikimedia Commons: Category:Picnic Grove · © OpenStreetMap contributors',
+      'source_url': 'https://www.openstreetmap.org/copyright',
+    },
   };
 }
 
@@ -51,6 +56,15 @@ void main() {
     expect(place.website, 'https://example.com/picnic-grove');
     expect(place.openingHours, 'Mo-Su 08:00-17:00');
     expect(place.description, 'A hillside park with views of Taal Lake.');
+    expect(
+      place.image?.url,
+      'https://upload.wikimedia.org/wikipedia/commons/picnic-grove.jpg',
+    );
+    expect(
+      place.image?.attribution,
+      'Wikimedia Commons: Category:Picnic Grove · © OpenStreetMap contributors',
+    );
+    expect(place.image?.sourceUrl, 'https://www.openstreetmap.org/copyright');
   });
 
   test('keeps missing optional fields null instead of failing', () {
@@ -59,7 +73,8 @@ void main() {
       ..['address'] = null
       ..['website'] = null
       ..['opening_hours'] = null
-      ..['description'] = null;
+      ..['description'] = null
+      ..['image'] = null;
 
     final response = PlaceDetailResponse.fromJson(_responseWith(place));
 
@@ -68,6 +83,7 @@ void main() {
     expect(response.place.website, isNull);
     expect(response.place.openingHours, isNull);
     expect(response.place.description, isNull);
+    expect(response.place.image, isNull);
   });
 
   test('tolerates optional keys being omitted entirely', () {
@@ -76,7 +92,8 @@ void main() {
       ..remove('website')
       ..remove('opening_hours')
       ..remove('description')
-      ..remove('app_category');
+      ..remove('app_category')
+      ..remove('image');
 
     final response = PlaceDetailResponse.fromJson(_responseWith(place));
 
@@ -85,7 +102,49 @@ void main() {
     expect(response.place.openingHours, isNull);
     expect(response.place.description, isNull);
     expect(response.place.category, isNull);
+    expect(response.place.image, isNull);
   });
+
+  test('ignores a malformed optional image without failing the place', () {
+    final place = _fullPlace()
+      ..['image'] = <String, Object?>{
+        'url': 'http://example.test/not-https.jpg',
+        'attribution': 7,
+        'source_url': 'javascript:alert(1)',
+      };
+
+    final response = PlaceDetailResponse.fromJson(_responseWith(place));
+
+    expect(response.place.name, 'Picnic Grove');
+    expect(response.place.image, isNull);
+  });
+
+  test('ignores non-object image metadata', () {
+    final place = _fullPlace()..['image'] = 'not an object';
+
+    final response = PlaceDetailResponse.fromJson(_responseWith(place));
+
+    expect(response.place.name, 'Picnic Grove');
+    expect(response.place.image, isNull);
+  });
+
+  test(
+    'keeps HTTPS image metadata and ignores unsafe optional source URLs',
+    () {
+      final place = _fullPlace()
+        ..['image'] = <String, Object?>{
+          'url': '  https://example.test/place.jpg  ',
+          'attribution': '  Source credit  ',
+          'source_url': 'http://example.test/source',
+        };
+
+      final response = PlaceDetailResponse.fromJson(_responseWith(place));
+
+      expect(response.place.image?.url, 'https://example.test/place.jpg');
+      expect(response.place.image?.attribution, 'Source credit');
+      expect(response.place.image?.sourceUrl, isNull);
+    },
+  );
 
   test('maps an unknown category to null rather than crashing', () {
     final place = _fullPlace()..['app_category'] = 'future_category';

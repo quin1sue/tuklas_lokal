@@ -9,7 +9,8 @@ Verified against Geoapify's official documentation and its current OpenAPI speci
   returned by Places search — with ``features`` omitted so the documented default (``details``)
   applies. The response is a GeoJSON ``FeatureCollection`` whose ``properties`` include
   ``place_id``, address fields, ``lat``/``lon``, ``categories``, and optional ``website``,
-  ``opening_hours`` and ``description``.
+  ``opening_hours``, ``description``, and ``wiki_and_media``. The documented
+  ``wiki_and_media.image`` is a single optional image URL; no image is guaranteed.
 - Geoapify documents no ``404`` for Place Details. A ``400`` means an invalid lookup parameter or
   unavailable place identifier, so it is translated to our ``no_results`` outcome.
 
@@ -23,7 +24,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 import httpx
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from api.core.errors import AppError
 
@@ -63,6 +64,21 @@ class ProviderPlace:
 
 
 @dataclass(frozen=True, slots=True)
+class ProviderPlaceImage:
+    """Optional image metadata attached to one provider place.
+
+    ``image`` is a provider-supplied URL, not necessarily a direct image file. Raw values remain here
+    so the service can reject unsafe schemes and decide what attribution is safe to expose.
+    """
+
+    url: str
+    source_reference: str | None = None
+    attribution: str | None = None
+    source_url: str | None = None
+    license: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class ProviderPlaceDetail:
     """One parsed Place Details feature, reduced to documented, useful fields.
 
@@ -80,10 +96,66 @@ class ProviderPlaceDetail:
     website: str | None
     opening_hours: str | None
     description: str | None
+    image: ProviderPlaceImage | None = None
 
 
 class _Datasource(BaseModel):
     attribution: str | None = None
+    license: str | None = None
+    url: str | None = None
+
+    @field_validator("attribution", "license", "url", mode="before")
+    @classmethod
+    def _only_usable_strings(cls, value: object) -> str | None:
+        if not isinstance(value, str):
+            return None
+        stripped = value.strip()
+        return stripped or None
+
+
+class _WikiAndMedia(BaseModel):
+    """The documented Wikimedia-related fields. Values are references, not guaranteed URLs."""
+
+    image: str | None = None
+    wikimedia_commons: str | None = None
+
+    @field_validator("image", "wikimedia_commons", mode="before")
+    @classmethod
+    def _only_usable_strings(cls, value: object) -> str | None:
+        if not isinstance(value, str):
+            return None
+        stripped = value.strip()
+        return stripped or None
+
+
+def _sanitize_wiki_and_media(value: object) -> object:
+    """Ignore malformed optional media metadata instead of failing the whole place."""
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        return None
+    return {
+        key: raw
+        for key, raw in value.items()
+        if key in {"image", "wikimedia_commons"}
+        and isinstance(raw, str)
+        and raw.strip()
+    }
+
+
+def _sanitize_datasource(value: object) -> object:
+    """Keep only string attribution fields; malformed optional metadata stays non-fatal."""
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        return None
+    return {
+        key: raw
+        for key, raw in value.items()
+        if key in {"attribution", "license", "url"}
+        and isinstance(raw, str)
+        and raw.strip()
+    }
 
 
 class _Properties(BaseModel):
@@ -130,6 +202,18 @@ class _DetailProperties(BaseModel):
     website: str | None = None
     opening_hours: str | None = None
     description: str | None = None
+    wiki_and_media: _WikiAndMedia | None = None
+    datasource: _Datasource | None = None
+
+    @field_validator("wiki_and_media", mode="before")
+    @classmethod
+    def _tolerate_malformed_media(cls, value: object) -> object:
+        return _sanitize_wiki_and_media(value)
+
+    @field_validator("datasource", mode="before")
+    @classmethod
+    def _tolerate_malformed_datasource(cls, value: object) -> object:
+        return _sanitize_datasource(value)
 
 
 class _DetailFeature(BaseModel):
@@ -331,6 +415,18 @@ class GeoapifyPlacesClient:
             )
             raise _provider_error(502, message=DETAILS_PROVIDER_ERROR_MESSAGE)
 
+        image = None
+        media = properties.wiki_and_media
+        if media is not None and media.image is not None:
+            datasource = properties.datasource
+            image = ProviderPlaceImage(
+                url=media.image,
+                source_reference=media.wikimedia_commons,
+                attribution=datasource.attribution if datasource else None,
+                source_url=datasource.url if datasource else None,
+                license=datasource.license if datasource else None,
+            )
+
         return ProviderPlaceDetail(
             provider_place_id=properties.place_id,
             name=properties.name,
@@ -341,6 +437,7 @@ class GeoapifyPlacesClient:
             website=properties.website,
             opening_hours=properties.opening_hours,
             description=properties.description,
+            image=image,
         )
 
 

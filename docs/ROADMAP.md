@@ -1,8 +1,9 @@
 # Roadmap — Two-Day Submission
 
-**Status:** Updated 2026-12-03. This is a deadline-oriented order, not the original full-product
+**Status:** Updated 2026-12-06. This is a deadline-oriented order, not the original full-product
 roadmap. Scope is in [`MVP.md`](MVP.md) and [`PRD.md`](PRD.md); D-021 records the scope freeze,
-D-027 reintroduces map/list discovery, and D-029 adds foreground location/distance.
+D-027 reintroduces map/list discovery, D-029 adds foreground location/distance, and D-032 adds one
+explicit walking/driving route.
 
 Work in small vertical slices. The AI identification path is the highest priority. Do not start a
 new feature while a mandatory flow is incomplete. Do not schedule deferred features as milestones.
@@ -100,10 +101,44 @@ Automated offline tests pass; a real Tagaytay photo on a device/emulator has not
 - [x] Distances in Discover cards, Place Details, and Compare; honest fallback when unavailable.
 - [ ] Verify permission prompts, GPS accuracy, and distance values on Android.
 
-Search ordering, nearby/radius behavior, routing, and navigation remain deferred.
+Search ordering, nearby/radius behavior, and turn-by-turn navigation remain deferred.
 
 **Exit:** A user can find a place by name or category and open provider-backed details or its map
 location. Automated map tests pass; live tiles/device positions await a public map key.
+
+## 6b. Optional provider place image — implemented
+
+- [x] Parse the documented `wiki_and_media.image` from the existing Place Details response; no extra
+  image-provider request.
+- [x] Expose at most one optional image with source/attribution fields; omit absent, malformed, or
+  non-HTTPS image metadata without breaking Details.
+- [x] Show the image near the top of Place Details with loading, missing, and failure states, plus
+  visible source attribution.
+- [x] Reuse the cached Compare Details image and show a placeholder when absent.
+- [ ] Verify an actual Tagaytay provider image on a device. No image was present in the sampled
+  Tagaytay Details responses; a global live response confirmed the provider field shape.
+
+**Exit:** A normalized provider image renders with honest attribution and fallbacks, without a new
+image dependency or source.
+
+## 6c. Walking and driving routes — implemented
+
+- [x] Verify current Geoapify Routing modes, waypoints, GeoJSON geometry, units, and errors.
+- [x] Add `POST /api/v1/routes` with finite WGS84 validation, `walking`/`driving`, and destination-
+  only Tagaytay enforcement; permit an origin outside the city.
+- [x] Reuse the backend Geoapify credential and shared HTTP client; no credential in Flutter.
+- [x] Normalize provider `MultiLineString` to one validated `LineString`, with actual distance and
+  duration and attribution.
+- [x] Add Flutter route action, profile choice, location permission recovery, loading/no-route/retry/
+  clear states, stale-response protection, and duplicate-request prevention.
+- [x] Draw the real polyline with origin/destination markers, fit route bounds, and keep map
+  attribution and existing map behavior.
+- [x] Keep straight-line distance visibly distinct from route distance/duration.
+- [x] Add offline backend and Flutter tests, including log and response redaction.
+- [ ] Verify the route on a physical Android device with real permission prompts and GPS.
+
+**Exit:** A user can explicitly route from their current location to a Tagaytay place, with honest
+provider values and recoverable failures. No navigation, tracking, history, or multi-stop behavior.
 
 ## 7. Local Favorites — implemented
 
@@ -124,6 +159,8 @@ restart verification remains outstanding.
   Discover.
 - [x] Shared Details cache, independent loading/error state, and per-place retry.
 - [x] Side-by-side comparison of available summary and Details fields.
+- [x] Each comparison column reuses the cached optional Details image and shows a placeholder when
+  absent.
 - [x] Missing-value handling and no invented place facts.
 - [x] Local in-memory state only; no backend, persistence, or AI scoring.
 
@@ -137,8 +174,8 @@ verification remains outstanding, and selection intentionally resets on process 
   restart cases.
 - Verify map/list switching, marker positions, panning/zooming, Details map, map attribution, and the
   missing-map-key state on the device.
-- Verify location opt-in, Android permission prompts, settings recovery, and straight-line distances
-  on the device.
+- Verify location opt-in, Android permission prompts, settings recovery, straight-line distances,
+  and both walking/driving routes on the device.
 - Verify attribution, secrets, and backend scope messages.
 - Prepare demo script and fallback screenshots/fixtures for external-service failure.
 - Record actual commands/results and remaining limitations honestly.
@@ -148,7 +185,8 @@ verification remains outstanding, and selection intentionally resets on process 
 ## Deferred backlog — do not implement for submission
 
 - Nearby Discovery UI or further endpoint work (code already exists; leave stable).
-- Routing, turn-by-turn navigation, route calculation, location-based search ordering.
+- Turn-by-turn or voice navigation, route history, multiple destinations, offline routing,
+  location-based search ordering.
 - Geocoding, address search, manual-area search, radius filters.
 - Interests, recommendations, curated content, sharing.
 - Favorites/Compare backends, authentication, database, cloud sync.

@@ -65,12 +65,35 @@ class NearbyPlace(PlaceSummary):
     )
 
 
+class PlaceImage(BaseModel):
+    """One optional representative image supplied with a place.
+
+    The provider may omit this entirely. ``url`` has already passed HTTPS validation in the service;
+    no image is synthesized, searched for, or downloaded by the backend.
+    """
+
+    url: str = Field(
+        description="HTTPS image URL supplied by the provider's wiki_and_media metadata.",
+        examples=["https://upload.wikimedia.org/wikipedia/commons/example.jpg"],
+    )
+    attribution: str | None = Field(
+        default=None,
+        description="Provider/source credit for the image metadata, including a Wikimedia Commons "
+        "reference when supplied. Image licensing may differ from place-data licensing.",
+    )
+    source_url: str | None = Field(
+        default=None,
+        description="HTTPS source/copyright URL supplied by the provider, when present.",
+    )
+
+
 class PlaceDetail(BaseModel):
     """Normalized details for one place.
 
     Only fields Geoapify's documented ``details`` feature can supply are exposed. Ratings, review
-    counts, price level, photos, and unenumerated contact/facility sub-fields are intentionally
-    absent rather than fabricated. Optional values stay ``null`` when the provider has no data.
+    counts, price level, photo galleries, and unenumerated contact/facility sub-fields are
+    intentionally absent rather than fabricated. At most one optional provider image is exposed.
+    Optional values stay ``null`` when the provider has no data.
     """
 
     provider_place_id: str = Field(
@@ -106,6 +129,11 @@ class PlaceDetail(BaseModel):
     description: str | None = Field(
         default=None,
         description="Provider-supplied description, when available.",
+    )
+    image: PlaceImage | None = Field(
+        default=None,
+        description="Optional single provider-supplied image. Missing or unsafe image metadata is "
+        "omitted; it never fails the place response.",
     )
 
 

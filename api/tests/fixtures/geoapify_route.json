@@ -1,0 +1,32 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "mode": "walk",
+        "units": "metric",
+        "distance": 4820.5,
+        "time": 915.2,
+        "distance_units": "meters",
+        "legs": [
+          {
+            "distance": 4820.5,
+            "time": 915.2,
+            "steps": []
+          }
+        ]
+      },
+      "geometry": {
+        "type": "MultiLineString",
+        "coordinates": [
+          [
+            [120.9986, 14.1202],
+            [120.9971, 14.1218],
+            [120.9954, 14.1232]
+          ]
+        ]
+      }
+    }
+  ]
+}

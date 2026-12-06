@@ -21,6 +21,9 @@ class PlaceMap extends StatefulWidget {
     this.onPlaceSelected,
     this.tileProvider,
     this.fitPadding = const EdgeInsets.fromLTRB(48, 48, 48, 64),
+    this.routePoints = const <LatLng>[],
+    this.routeOrigin,
+    this.routeRevision = 0,
   });
 
   final List<PlaceSummary> places;
@@ -32,6 +35,15 @@ class PlaceMap extends StatefulWidget {
   final TileProvider? tileProvider;
 
   final EdgeInsets fitPadding;
+
+  /// Real provider route geometry. Empty when no route is active.
+  final List<LatLng> routePoints;
+
+  /// The one-shot device origin used for the route, when a valid route is active.
+  final LatLng? routeOrigin;
+
+  /// Changes whenever route data is replaced or cleared, so the camera refits.
+  final int routeRevision;
 
   @override
   State<PlaceMap> createState() => _PlaceMapState();
@@ -83,9 +95,96 @@ class _PlaceMapState extends State<PlaceMap> {
       );
     }
 
-    final List<LatLng> points = places
-        .map((place) => LatLng(place.latitude, place.longitude))
+    final List<LatLng> route = widget.routePoints
+        .where(
+          (point) => hasValidMapCoordinates(point.latitude, point.longitude),
+        )
         .toList(growable: false);
+    final bool hasRoute = route.length >= 2;
+    final LatLng? routeOrigin = widget.routeOrigin;
+    final bool hasOrigin =
+        routeOrigin != null &&
+        hasValidMapCoordinates(routeOrigin.latitude, routeOrigin.longitude);
+    final List<LatLng> points = <LatLng>[
+      ...places.map((place) => LatLng(place.latitude, place.longitude)),
+      if (hasRoute) ...route,
+      if (hasOrigin) routeOrigin,
+    ];
+    final PlaceSummary destination = places.firstWhere(
+      (place) => place.providerPlaceId == widget.selectedPlaceId,
+      orElse: () => places.first,
+    );
+    final List<Marker> markers = hasRoute
+        ? <Marker>[
+            if (hasOrigin)
+              Marker(
+                key: const ValueKey<String>('route-origin-position'),
+                point: routeOrigin,
+                width: 44,
+                height: 44,
+                alignment: Alignment.center,
+                child: const _RouteEndpointMarker(
+                  key: Key('route-origin-marker'),
+                  icon: Icons.trip_origin,
+                  label: 'Route start',
+                ),
+              ),
+            Marker(
+              key: const ValueKey<String>('route-destination-position'),
+              point: LatLng(destination.latitude, destination.longitude),
+              width: 48,
+              height: 48,
+              alignment: Alignment.topCenter,
+              child: _RouteEndpointMarker(
+                key: const Key('route-destination-marker'),
+                icon: Icons.place,
+                label: 'Destination: ${destination.name}',
+              ),
+            ),
+            ...places
+                .where(
+                  (place) =>
+                      place.providerPlaceId != destination.providerPlaceId,
+                )
+                .map(
+                  (place) => Marker(
+                    key: ValueKey<String>(
+                      'map-marker-position-${place.providerPlaceId}',
+                    ),
+                    point: LatLng(place.latitude, place.longitude),
+                    width: 48,
+                    height: 48,
+                    alignment: Alignment.topCenter,
+                    child: _PlaceMarker(
+                      place: place,
+                      selected: false,
+                      onTap: widget.onPlaceSelected == null
+                          ? null
+                          : () => widget.onPlaceSelected!(place),
+                    ),
+                  ),
+                ),
+          ]
+        : places
+              .map(
+                (place) => Marker(
+                  key: ValueKey<String>(
+                    'map-marker-position-${place.providerPlaceId}',
+                  ),
+                  point: LatLng(place.latitude, place.longitude),
+                  width: 48,
+                  height: 48,
+                  alignment: Alignment.topCenter,
+                  child: _PlaceMarker(
+                    place: place,
+                    selected: place.providerPlaceId == widget.selectedPlaceId,
+                    onTap: widget.onPlaceSelected == null
+                        ? null
+                        : () => widget.onPlaceSelected!(place),
+                  ),
+                ),
+              )
+              .toList(growable: false);
 
     return ClipRRect(
       borderRadius: BorderRadius.circular(AppRadius.md),
@@ -93,6 +192,7 @@ class _PlaceMapState extends State<PlaceMap> {
         fit: StackFit.expand,
         children: <Widget>[
           FlutterMap(
+            key: ValueKey<int>(widget.routeRevision),
             options: MapOptions(
               initialCameraFit: CameraFit.coordinates(
                 coordinates: points,
@@ -117,29 +217,19 @@ class _PlaceMapState extends State<PlaceMap> {
                 tileProvider: widget.tileProvider,
                 errorTileCallback: _onTileError,
               ),
-              MarkerLayer(
-                markers: places
-                    .map(
-                      (place) => Marker(
-                        key: ValueKey<String>(
-                          'map-marker-position-${place.providerPlaceId}',
-                        ),
-                        point: LatLng(place.latitude, place.longitude),
-                        width: 48,
-                        height: 48,
-                        alignment: Alignment.topCenter,
-                        child: _PlaceMarker(
-                          place: place,
-                          selected:
-                              place.providerPlaceId == widget.selectedPlaceId,
-                          onTap: widget.onPlaceSelected == null
-                              ? null
-                              : () => widget.onPlaceSelected!(place),
-                        ),
-                      ),
-                    )
-                    .toList(growable: false),
-              ),
+              if (hasRoute)
+                PolylineLayer(
+                  polylines: <Polyline<Object>>[
+                    Polyline<Object>(
+                      points: route,
+                      strokeWidth: 5,
+                      color: AppColors.primary,
+                      borderStrokeWidth: 2,
+                      borderColor: AppColors.surface,
+                    ),
+                  ],
+                ),
+              MarkerLayer(markers: markers),
               const _MapAttribution(),
             ],
           ),
@@ -185,6 +275,39 @@ class _PlaceMarker extends StatelessWidget {
             Shadow(color: Colors.black26, blurRadius: 5, offset: Offset(0, 1)),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _RouteEndpointMarker extends StatelessWidget {
+  const _RouteEndpointMarker({
+    super.key,
+    required this.icon,
+    required this.label,
+  });
+
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label: label,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          shape: BoxShape.circle,
+          border: Border.all(color: AppColors.primary, width: 2),
+          boxShadow: const <BoxShadow>[
+            BoxShadow(
+              color: Colors.black26,
+              blurRadius: 4,
+              offset: Offset(0, 1),
+            ),
+          ],
+        ),
+        child: Icon(icon, color: AppColors.primary, size: 24),
       ),
     );
   }

@@ -28,10 +28,14 @@ AI Identify, local Favorites, and local Compare are implemented:
   search continues to work if location is denied or unavailable.
 - Place Details: tap a Discover result or map marker to open a dedicated screen that loads
   `GET /api/v1/places/{provider_place_id}`. It has loading, success, error, and retry states, renders
-  name, category, address, description, website, opening hours, coordinates, a straight-line
-  Distance row, a compact location map, and attribution, and shows "Not available" for missing
-  optional fields. Back returns to the preserved Discover query, results, selected marker, and scroll
-  position.
+  an optional single provider image with source attribution/loading/missing/failure states, name,
+  category, address, description, website, opening hours, coordinates, a straight-line distance row,
+  a compact location map, and attribution, and shows "Not available" for missing optional fields.
+  A Route card offers Walking or Driving only after an explicit tap. It reuses the shared foreground
+  location, sends the request through the backend, and draws the real route polyline with
+  origin/destination markers, provider distance and estimated time, loading/retry/no-route states,
+  and a Clear action. Back returns to the preserved Discover query, results, selected marker, and
+  scroll position.
 - Identify: take a photo or choose one from the gallery, preview it, retake/replace it, then submit
   to `POST /api/v1/identify`. Loading, request errors, and the four honest outcomes
   (`matched`, `possible_matches`, `insufficient_evidence`, `no_matches`) each have their own view.
@@ -42,15 +46,16 @@ AI Identify, local Favorites, and local Compare are implemented:
   `shared_preferences`, use the opaque provider id as the key, survive restarts, and never
   synchronize between devices or users. Saved places open the shared Details screen.
 - Compare: select up to three unique places from Discover, Identify, or Favorites. The Compare tab
-  shows each selected place's name, category, address, coordinates, straight-line distance, and
-  Details-backed description, opening hours, and website, with an empty-state link back to Discover.
+  shows each selected place's cached Details image or a placeholder, name, category, address,
+  coordinates, straight-line distance, and Details-backed description, opening hours, and website,
+  with an empty-state link back to Discover.
   Selection is shared in memory across tabs, capped at three, and resets when the app process ends;
   it is not saved to the device or synchronized. Details responses and per-place loading/errors are owned by the shared
   Compare store, cached for the app session, and invalidated when a place is removed.
 - A shared theme (`lib/theme/app_theme.dart`) defines the palette, spacing, radii, typography, and
   component styles used by every screen.
 - Typed models for the app-owned Search response.
-- One API client for Search, Details, and Identify; widgets do not build URLs or call HTTP.
+- One API client for Search, Details, Identify, and Routes; widgets do not build URLs or call HTTP.
 - Offline model, API-client, and widget tests. Image selection is injectable, so the suite never
   needs a camera, gallery, or live provider call.
 
@@ -64,15 +69,15 @@ Flutter dependencies beyond the SDK:
   dependency).
 - `shared_preferences` — the lightest adequate device-local store for Favorites; no database or
   backend endpoint.
-- `flutter_map` + `latlong2` — raster map rendering, markers, and camera fitting without the Google
-  Maps SDK. Tiles come from Geoapify with a separate public map key; place data still comes from the
-  backend.
+- `flutter_map` + `latlong2` — raster map rendering, route polylines, markers, and camera fitting
+  without the Google Maps SDK. Tiles come from Geoapify with a separate public map key; place and
+  route data still come from the backend.
 - `geolocator` — maintained foreground location provider behind an injectable service. Permission is
   requested only from an explicit user action; no background location or position stream is used.
   Straight-line distance is computed locally with the shared haversine formatter.
 
-Navigation uses Flutter's built-in widgets; no routing, image-processing, or state-management
-package was added. `geolocator` is used only for opt-in foreground location.
+Navigation uses Flutter's built-in widgets; no navigation/routing package, image-processing, or
+state-management package was added. `geolocator` is used only for opt-in foreground location.
 
 ## Commands
 
@@ -125,7 +130,8 @@ Android networking:
 
 - Flutter foundation: four-destination shell and shared theme implemented.
 - Name/category search, results list, and Place Details: implemented. Category filtering uses the
-  existing Search endpoint; no category-list request is made.
+  existing Search endpoint; no category-list request is made. Place Details and Compare show an
+  optional single Geoapify image, reusing Flutter's built-in image cache without a new package.
 - AI Identify: camera/gallery, preview, retake/replace, multipart upload, four outcome views, error
   retry, and candidate-to-Details navigation implemented.
 - Favorites: local add/remove/list/persistence implemented with `shared_preferences`.
@@ -137,8 +143,13 @@ Android networking:
 - Opt-in foreground location and straight-line distance: shared `LocationStore`, permission/service
   states, Android settings recovery, and consistent Discover/Details/Compare formatting. Automated
   tests use a fake provider; real GPS and permission prompts remain device-unverified.
-- Offline Flutter suite: **194 tests pass**; map tests inject an in-memory tile provider and
-  location tests inject a fake device provider.
+- Walking and driving routes: explicit Details action, profile choice, location permission recovery,
+  typed request/response models, real polyline and route bounds, origin/destination markers, route
+  distance and duration distinct from straight-line distance, cancel/stale-response protection,
+  no-route and retry states. Offline-tested; no physical-device route was verified.
+- Offline Flutter suite: **229 tests pass**; map tests inject an in-memory tile provider, location
+  tests inject a fake device provider, image tests inject in-memory or failing providers, and route
+  tests inject backend responses and never call Geoapify.
 - Place Details: implemented from Discover, Identify, Favorites, and Compare, with typed contract
   and ID handling documented in `docs/DECISIONS.md` D-023 and D-026.
 - Android build: `flutter build apk --debug` succeeds. Live map tiles/device positions remain

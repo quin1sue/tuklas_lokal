@@ -8,6 +8,7 @@ import 'package:http/testing.dart';
 import 'package:tuklas_lokal/api/backend_api_client.dart';
 import 'package:tuklas_lokal/models/app_category.dart';
 import 'package:tuklas_lokal/models/identify_response.dart';
+import 'package:tuklas_lokal/models/route_plan.dart';
 
 const _baseUrl = 'http://backend.test';
 const _jsonHeaders = {'content-type': 'application/json; charset=utf-8'};
@@ -42,9 +43,27 @@ const _detailsBody = '''
     "longitude": 120.99860296217632,
     "website": "https://example.com/picnic-grove",
     "opening_hours": "Mo-Su 08:00-17:00",
-    "description": "A hillside park with views of Taal Lake."
+    "description": "A hillside park with views of Taal Lake.",
+    "image": {
+      "url": "https://upload.wikimedia.org/wikipedia/commons/example.jpg",
+      "attribution": "© OpenStreetMap contributors",
+      "source_url": "https://www.openstreetmap.org/copyright"
+    }
   },
   "area": "Tagaytay City",
+  "attribution": ["© OpenStreetMap contributors", "Powered by Geoapify"]
+}
+''';
+
+const _routeBody = '''
+{
+  "profile": "walking",
+  "distance_meters": 4820.5,
+  "duration_seconds": 915.2,
+  "geometry": {
+    "type": "LineString",
+    "coordinates": [[120.9986, 14.1202], [120.9971, 14.1218]]
+  },
   "attribution": ["© OpenStreetMap contributors", "Powered by Geoapify"]
 }
 ''';
@@ -247,6 +266,11 @@ void main() {
       expect(response.place.name, 'Picnic Grove');
       expect(response.place.website, 'https://example.com/picnic-grove');
       expect(response.place.openingHours, 'Mo-Su 08:00-17:00');
+      expect(
+        response.place.image?.url,
+        'https://upload.wikimedia.org/wikipedia/commons/example.jpg',
+      );
+      expect(response.place.image?.attribution, '© OpenStreetMap contributors');
       // The response id is preserved as returned; it is not assumed to match the request id.
       expect(response.place.providerPlaceId, 'details-id-different');
     },
@@ -335,6 +359,142 @@ void main() {
       throwsA(isA<ArgumentError>()),
     );
     expect(requested, isFalse);
+  });
+
+  test(
+    'route posts typed coordinates and profile and parses the route',
+    () async {
+      late http.Request captured;
+      final client = _client((request) async {
+        captured = request;
+        return http.Response(_routeBody, 200, headers: _jsonHeaders);
+      });
+
+      final route = await client.fetchRoute(
+        const RouteRequest(
+          origin: RoutePoint(latitude: 14.1380464, longitude: 120.8554205),
+          destination: RoutePoint(latitude: 14.1175347, longitude: 120.9619564),
+          profile: RouteProfile.walking,
+        ),
+      );
+
+      expect(captured.method, 'POST');
+      expect(captured.url.path, '/api/v1/routes');
+      expect(captured.url.query, isEmpty);
+      expect(captured.headers['Accept'], 'application/json');
+      expect(captured.headers['content-type'], contains('application/json'));
+      expect(jsonDecode(captured.body), {
+        'origin': {'latitude': 14.1380464, 'longitude': 120.8554205},
+        'destination': {'latitude': 14.1175347, 'longitude': 120.9619564},
+        'profile': 'walking',
+      });
+      expect(route.profile, RouteProfile.walking);
+      expect(route.distanceMeters, 4820.5);
+      expect(route.points, hasLength(2));
+    },
+  );
+
+  test(
+    'route rejects invalid origin coordinates before making a request',
+    () async {
+      var requested = false;
+      final client = _client((_) async {
+        requested = true;
+        return http.Response(_routeBody, 200, headers: _jsonHeaders);
+      });
+
+      await expectLater(
+        client.fetchRoute(
+          const RouteRequest(
+            origin: RoutePoint(latitude: 91, longitude: 120.9),
+            destination: RoutePoint(latitude: 14.1, longitude: 120.9),
+            profile: RouteProfile.driving,
+          ),
+        ),
+        throwsA(isA<ArgumentError>()),
+      );
+      expect(requested, isFalse);
+    },
+  );
+
+  test('route preserves no_results and maps malformed geometry', () async {
+    final noRoute = _client(
+      (_) async => http.Response(
+        '{"error":{"code":"no_results",'
+        '"message":"No route could be found for this travel profile."}}',
+        404,
+      ),
+    );
+    final malformed = _client(
+      (_) async => http.Response(
+        '{"profile":"walking","distance_meters":1,'
+        '"duration_seconds":1,"geometry":{"type":"LineString",'
+        '"coordinates":[]},"attribution":[]}',
+        200,
+      ),
+    );
+
+    await expectLater(
+      noRoute.fetchRoute(
+        const RouteRequest(
+          origin: RoutePoint(latitude: 14.1, longitude: 120.9),
+          destination: RoutePoint(latitude: 14.11, longitude: 120.91),
+          profile: RouteProfile.walking,
+        ),
+      ),
+      throwsA(
+        isA<ApiException>()
+            .having((error) => error.code, 'code', 'no_results')
+            .having((error) => error.statusCode, 'statusCode', 404),
+      ),
+    );
+    await expectLater(
+      malformed.fetchRoute(
+        const RouteRequest(
+          origin: RoutePoint(latitude: 14.1, longitude: 120.9),
+          destination: RoutePoint(latitude: 14.11, longitude: 120.91),
+          profile: RouteProfile.walking,
+        ),
+      ),
+      throwsA(
+        isA<ApiException>().having(
+          (error) => error.code,
+          'code',
+          'invalid_response',
+        ),
+      ),
+    );
+  });
+
+  test('route maps transport failure and timeout', () async {
+    final offline = _client((_) async => throw http.ClientException('offline'));
+    final never = Completer<http.Response>();
+    final slow = _client(
+      (_) => never.future,
+      timeout: const Duration(milliseconds: 5),
+    );
+    const request = RouteRequest(
+      origin: RoutePoint(latitude: 14.1, longitude: 120.9),
+      destination: RoutePoint(latitude: 14.11, longitude: 120.91),
+      profile: RouteProfile.walking,
+    );
+
+    await expectLater(
+      offline.fetchRoute(request),
+      throwsA(
+        isA<ApiException>().having(
+          (error) => error.code,
+          'code',
+          'network_error',
+        ),
+      ),
+    );
+    await expectLater(
+      slow.fetchRoute(request),
+      throwsA(
+        isA<ApiException>().having((error) => error.code, 'code', 'timeout'),
+      ),
+    );
   });
 
   test('identify posts the image as multipart field image', () async {

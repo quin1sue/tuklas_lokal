@@ -19,10 +19,16 @@
         "website": "https://example.com/olivarez-plaza",
         "opening_hours": "Mo-Su 10:00-21:00",
         "description": "Synthetic fixture description for offline tests.",
+        "wiki_and_media": {
+          "wikidata": "Q123456",
+          "wikimedia_commons": "Category:Olivarez Plaza",
+          "image": "https://upload.wikimedia.org/wikipedia/commons/example-olivarez.jpg"
+        },
         "datasource": {
           "sourcename": "openstreetmap",
           "attribution": "© OpenStreetMap contributors",
-          "license": "Open Database License"
+          "license": "Open Database License",
+          "url": "https://www.openstreetmap.org/copyright"
         }
       },
       "geometry": {

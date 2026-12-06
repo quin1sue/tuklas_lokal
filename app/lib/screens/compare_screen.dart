@@ -14,6 +14,7 @@ import '../widgets/category_icon.dart';
 import '../widgets/category_pill.dart';
 import '../widgets/message_state_view.dart';
 import '../widgets/place_card.dart';
+import '../widgets/place_photo.dart';
 import 'place_details_screen.dart';
 
 /// Compare: two or three selected places side by side.
@@ -28,12 +29,16 @@ class CompareScreen extends StatefulWidget {
     required this.onBrowseDiscover,
     this.locationStore,
     this.apiClient,
+    this.imageProviderBuilder,
   });
 
   final CompareStore compareStore;
   final VoidCallback onBrowseDiscover;
   final LocationStore? locationStore;
   final BackendApiClient? apiClient;
+
+  /// Injectable only for offline image tests; production uses Flutter's network image cache.
+  final PlaceImageProviderBuilder? imageProviderBuilder;
 
   @override
   State<CompareScreen> createState() => _CompareScreenState();
@@ -303,6 +308,7 @@ class _CompareScreenState extends State<CompareScreen> {
                       errorMessage: widget.compareStore.detailErrorFor(
                         places[i].providerPlaceId,
                       ),
+                      imageProviderBuilder: widget.imageProviderBuilder,
                       onRetry: () =>
                           _loadDetails(places[i].providerPlaceId, retry: true),
                       onRemove: () =>
@@ -340,6 +346,7 @@ class _CompareColumn extends StatelessWidget {
     required this.detail,
     required this.isLoading,
     required this.errorMessage,
+    required this.imageProviderBuilder,
     required this.onRetry,
     required this.onRemove,
     required this.onOpenDetails,
@@ -350,6 +357,7 @@ class _CompareColumn extends StatelessWidget {
   final PlaceDetail? detail;
   final bool isLoading;
   final String? errorMessage;
+  final PlaceImageProviderBuilder? imageProviderBuilder;
   final VoidCallback onRetry;
   final VoidCallback onRemove;
   final VoidCallback onOpenDetails;
@@ -403,6 +411,14 @@ class _CompareColumn extends StatelessWidget {
                 'Not available',
                 style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
               ),
+            const SizedBox(height: AppSpacing.sm),
+            PlacePhoto(
+              key: Key('compare-photo-${place.providerPlaceId}'),
+              image: detail?.image,
+              imageProviderBuilder: imageProviderBuilder,
+              semanticLabel: 'Photo of ${place.name}',
+              compact: true,
+            ),
             const SizedBox(height: AppSpacing.md),
             if (isLoading) ...<Widget>[
               const LinearProgressIndicator(minHeight: 2),

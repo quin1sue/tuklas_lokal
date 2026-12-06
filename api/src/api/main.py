@@ -23,7 +23,8 @@ from api.integrations.geoapify import (
     GeoapifyPlacesClient,
     create_places_http_client,
 )
-from api.routers import discover, health, identify, places, scope
+from api.integrations.geoapify_routing import GeoapifyRoutingClient
+from api.routers import discover, health, identify, places, routing, scope
 
 logger = logging.getLogger(__name__)
 
@@ -63,6 +64,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         http_client,
         places_key.get_secret_value(),
         place_details_api_key=details_key_value or None,
+    )
+    # Geoapify project keys work across its APIs. Routing therefore reuses the required Places
+    # credential instead of introducing another secret; the key stays backend-only.
+    app.state.routing_client = GeoapifyRoutingClient(
+        http_client, places_key.get_secret_value()
     )
 
     ai_key = settings.ai_api_key
@@ -107,6 +113,7 @@ def create_app() -> FastAPI:
     app.include_router(health.router)
     app.include_router(scope.router)
     app.include_router(places.router)
+    app.include_router(routing.router)
     app.include_router(discover.router)
     app.include_router(identify.router)
     return app

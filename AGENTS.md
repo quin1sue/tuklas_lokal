@@ -11,10 +11,11 @@ identifying, and comparing places **inside Tagaytay City, Philippines**. It is a
 no accounts, public hosting, or backend database.
 
 **Submission scope was frozen on 2026-12-01 for a deadline of approximately two days, then amended
-on 2026-12-03 to add map/list discovery, the Details map, and opt-in foreground location with
-straight-line distance labels.** The canonical scope is [`docs/MVP.md`](docs/MVP.md); the decisions
-are D-021, D-027, and D-029 in [`docs/DECISIONS.md`](docs/DECISIONS.md). Do not expand it further
-without explicit approval.
+on 2026-12-03 to add map/list discovery, the Details map, opt-in foreground location with
+straight-line distance labels, and one optional provider image, and on 2026-12-06 to add one
+explicit walking/driving route to a selected Tagaytay place.** The canonical scope is
+[`docs/MVP.md`](docs/MVP.md); the decisions are D-021, D-027, D-029, D-031, and D-032 in
+[`docs/DECISIONS.md`](docs/DECISIONS.md). Do not expand it further without explicit approval.
 
 ## Frozen submission scope
 
@@ -23,17 +24,20 @@ Mandatory:
    Tagaytay filtering, deterministic ranking, honest matched/possible/insufficient/no-match states.
 2. **Discover:** name search, eight category browse, list and map results, reusable place details.
 3. **Place Details:** provider-backed fields only, missing values honest, attribution, compact
-   location map.
+   location map, at most one optional provider image with source information, and an explicit
+   walking/driving route action.
 4. **Favorites:** local-only add/remove/view/persist.
 5. **Compare:** local-only selection of 2–3 places using available fields, including straight-line
    distance from the shared device location.
 6. **Foreground location:** opt-in, one-shot, memory-only current position for distance labels in
-   Discover, Details, and Compare; no background tracking, persistence, backend transmission, or
-   search ordering.
+   Discover, Details, and Compare; no background tracking, persistence, or search ordering.
+7. **Walking/driving routes:** one explicit route from the current location to a selected Tagaytay
+   place, via FastAPI, with real provider geometry, distance, duration, attribution, and no
+   turn-by-turn navigation.
 
 Deferred/out of scope for submission:
-- Routing, turn-by-turn navigation, geocoding, location-based search ordering, and a current-location
-  map marker.
+- Turn-by-turn navigation, geocoding, location-based search ordering, and a current-location map
+  marker outside an active route.
 - Nearby Discovery as a product surface. The endpoint code exists from an earlier slice and is
   **implemented but deferred**; do not delete or extend it.
 - Geocoding, address/manual-area search, radius filters.
@@ -41,7 +45,8 @@ Deferred/out of scope for submission:
 - Favorites/Compare backends.
 - Authentication, accounts, database, cloud sync.
 - Pagination, caching, rate-limiting infrastructure.
-- Reviews, ratings, price levels, user/provider photos.
+- Reviews, ratings, price levels, user photos, image galleries, and multiple images. A single
+  optional provider image is allowed under D-031.
 - AI chat, multi-agent workflows, fine-tuning, complex ranking.
 - Architecture refactors or dependency additions without a current need and approval.
 
@@ -74,11 +79,12 @@ Do not edit `api/` without reading `api/AGENTS.md`; do not edit `app/` without r
   placeholder-only. The one client-side exception is a **separate public Geoapify map-tile key**
   supplied through `--dart-define=GEOAPIFY_MAP_API_KEY`; it is extractable by design and must never be
   the backend Places key. Never fabricate realistic-looking keys.
-- **Map data comes from Geoapify raster tiles; place data still comes from FastAPI.** Flutter never
-  calls Geoapify Places/Geocoding or Gemini directly.
+- **Map data comes from Geoapify raster tiles; place and route data still come from FastAPI.**
+  Flutter never calls Geoapify Places/Geocoding/Routing or Gemini directly.
 - **Device location is opt-in, foreground-only, and memory-only.** Never request background
-  location, track a stream, log/persist coordinates, or send them to the backend. Distances are
-  straight-line estimates, never walking/driving distances or fabricated zeros.
+  location, track a stream, or log/persist coordinates. The only backend transmission is the origin
+  of an explicitly requested walking/driving route; it is not logged or persisted. Straight-line
+  distances are labelled as such, never as route distances or fabricated zeros.
 - **No code in a documentation-only task**, and no documentation rewrite in a code task.
 - **Do not delete stable deferred code** merely because D-021 removed it from the submission.
 - **Report truthfully:** distinguish verified, implemented-but-deferred, not implemented, and
@@ -116,7 +122,7 @@ Never implement several unrelated features in one task.
 - Add tests for business logic, validation, scope, matching/ranking, and errors.
 - External APIs are mocked or replaced with tracked fixtures; the default suite must be offline,
   deterministic, credential-free.
-- The current backend suite has 262 tests; keep it green.
+- The current backend suite has 326 tests; keep it green.
 - Flutter tests must mock the API and map tiles; no live network in the default suite.
 - Verify map/list switching, marker creation/selection, invalid coordinates, missing map key, and the
   Details map positions when changing map behavior.
@@ -125,7 +131,7 @@ Never implement several unrelated features in one task.
 ## Documentation maintenance
 
 - Keep PRD, MVP, roadmap, architecture, setup, stack, feature catalog, README, and AGENTS consistent
-  with D-021 and the map amendment in D-027.
+  with D-021 and the map, location, image, and routing amendments in D-027, D-029, D-031, and D-032.
 - Record architectural/product decisions in [`docs/DECISIONS.md`](docs/DECISIONS.md); mark superseded
   entries instead of deleting history.
 - Undecided items are `Pending`, not implied approval.

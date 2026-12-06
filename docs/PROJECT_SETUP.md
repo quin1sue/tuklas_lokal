@@ -1,7 +1,7 @@
 # Project Setup and Verification
 
-**Status:** Updated for the frozen two-day submission on 2026-12-01. Scope is in
-[`MVP.md`](MVP.md); decisions are in [`DECISIONS.md`](DECISIONS.md).
+**Status:** Updated for the frozen two-day submission on 2026-12-01; amended through the route slice
+on 2026-12-06. Scope is in [`MVP.md`](MVP.md); decisions are in [`DECISIONS.md`](DECISIONS.md).
 
 This is a local academic setup. There is no public hosting, database, or authentication. Commands
 below are the supported path; anything not run is marked **Unverified**.
@@ -16,8 +16,9 @@ below are the supported path; anything not run is marked **Unverified**.
 - A **separate public Geoapify map-tile key** for live maps (optional; list mode works without it).
 - Git.
 
-No database, Docker, or geocoding key is required for the submission. Never use the backend Places
-key as the Flutter map-tile key.
+No database, Docker, or geocoding key is required for the submission. Routing reuses the backend
+Places key; Geoapify project keys work across its APIs. Never use the backend Places key as the
+Flutter map-tile key.
 
 ## Verified environment
 
@@ -58,13 +59,14 @@ cd api
 uv sync --locked
 cp .env.example .env                 # fill keys locally; never commit
 uv run uvicorn api.main:app --reload # http://127.0.0.1:8000
-uv run pytest                        # 263 offline tests
+uv run pytest                        # 326 offline tests
 curl http://127.0.0.1:8000/health
 curl 'http://127.0.0.1:8000/api/v1/places/search?name=Picnic%20Grove&limit=10'
 ```
 
-`GEOAPIFY_PLACES_API_KEY` is required at startup. `GEOAPIFY_PLACE_DETAILS_API_KEY` is optional and
-falls back to the Places key. `GEOAPIFY_GEOCODING_API_KEY` is unused. `AI_API_KEY` is required for
+`GEOAPIFY_PLACES_API_KEY` is required at startup and is also used for Routing.
+`GEOAPIFY_PLACE_DETAILS_API_KEY` is optional and falls back to the Places key.
+`GEOAPIFY_GEOCODING_API_KEY` is unused. `AI_API_KEY` is required for
 Identify; without it the endpoint returns `ai_error` while the rest of the backend still starts.
 `AI_MODEL` defaults to `gemini-3.5-flash-lite`.
 
@@ -74,15 +76,17 @@ No linter/type checker is configured; `pyproject.toml` configures pytest only. F
 
 | Check | Result |
 |---|---|
-| Full test suite | **263 passed** offline on 2026-12-01 (latest observed run) |
+| Full test suite | **326 passed** offline on 2026-12-06 (latest observed run) |
 | Health and error envelope | Verified offline |
 | Tagaytay scope check | Verified offline; boundary loaded/validated |
 | Search contract and boundary filtering | Verified offline + live smoke passed 2026-12-01 |
 | Place Details contract and scope check | Verified offline + live smoke passed 2026-12-01 |
 | Nearby discovery | Implemented and tested, but **deferred** from submission |
 | AI identification | **Implemented; offline suite plus one live smoke** including image, AI, retrieval, ranking, and errors |
+| Walking/driving routes | **Implemented; offline suite plus one live provider check**; physical-device route pending |
 | Live Geoapify Places Search | **Passed** 2026-12-01 (`Picnic Grove`, limit 3) |
 | Live Geoapify Place Details | **Passed** 2026-12-01 (first Search result) |
+| Live Geoapify Routing | **Passed** 2026-12-06 for both `walk` and `drive`; walking 5,018 m and driving 5,243 m, 192/199 geometry points |
 | Live Gemini / Identify | **Passed** 2026-12-01 with a synthetic sign image; real-photo accuracy unverified |
 | CORS | **Not configured** |
 
@@ -135,10 +139,11 @@ chooses the bind address.
    Android SDK 24+; the debug APK builds successfully with the project's Flutter defaults. Photos
    are kept in the app cache only and are not persisted by Tuklas Lokal.
 5. **Location permissions:** `ACCESS_COARSE_LOCATION` and `ACCESS_FINE_LOCATION` are declared for
-   foreground-only distance display. No background location permission is declared. Android asks
-   at runtime only after the user taps Discover's location action; denial leaves search, maps,
-   details, Favorites, and Compare usable. Permanent denial and disabled services offer Android
-   settings actions. No position stream or background tracking is used.
+   foreground-only distance and route origins. No background location permission is declared.
+   Android asks at runtime only after the user taps Discover's location action or chooses Walking/
+   Driving on Details; denial leaves search, maps, details, Favorites, and Compare usable. Permanent
+   denial and disabled services offer Android settings actions. No position stream or background
+   tracking is used. A route origin is sent only to the local backend, never logged or stored.
 
 ## Flutter setup
 
@@ -150,8 +155,9 @@ flutter test
 ```
 
 Current state: the four-destination shell, Discover name search with list/map views and opt-in
-distances, Place Details with a compact map and distance row, AI Identify (camera/gallery, preview,
-multipart upload, four outcome views), local Favorites, and local Compare exist. Favorites persist
+distances, Place Details with a compact map, distance row, and explicit walking/driving routes, AI
+Identify (camera/gallery, preview, multipart upload, four outcome views), local Favorites, and local
+Compare exist. Favorites persist
 with `shared_preferences` on the device only. Compare selection is in-memory and resets when the app
 process ends. `geolocator` provides foreground-only current location; no permission is requested
 until the user chooses a location action, and map browsing never requests location. Run the
@@ -186,7 +192,7 @@ Backend template: `api/.env.example`.
 |---|---|
 | `APP_ENV`, `LOG_LEVEL` | Runtime configuration |
 | `API_HOST`, `API_PORT` | Declared settings; uvicorn bind is set by the command |
-| `GEOAPIFY_PLACES_API_KEY` | **Required** for search at startup |
+| `GEOAPIFY_PLACES_API_KEY` | **Required** for search and routing at startup |
 | `GEOAPIFY_PLACE_DETAILS_API_KEY` | Optional; falls back to Places key |
 | `GEOAPIFY_GEOCODING_API_KEY` | Unused/deferred |
 | `AI_API_KEY` | Gemini credential; required for Identify |
@@ -242,13 +248,17 @@ the response yourself.
 ## Setup acceptance status
 
 - Backend installs from `uv.lock`: Verified previously.
-- Backend tests: **263 passed** on 2026-12-01.
+- Backend tests: **326 passed** on 2026-12-06.
 - Search, details, scope: Search and Details passed live smoke tests; scope enforcement is verified
   offline and both live result coordinates passed the boundary check.
-- AI identification backend: **Implemented; 263 tests pass offline**. Live Gemini and Geoapify
+- Routing: **Implemented and offline-tested** for walking/driving, destination-only scope, geometry,
+  no-route, and provider errors. One live provider route was checked on 2026-12-06; no physical-
+  device route or real permission flow was verified.
+- AI identification backend: **Implemented; 326 tests pass offline**. Live Gemini and Geoapify
   Identify flow passed on 2026-12-01 with a synthetic sign image; real-photo accuracy is unverified.
 - Flutter screens: **shell, Discover name/category search with list/map and distance labels,
-  Place Details with map, Identify, Favorites, and Compare implemented** with 194 offline tests.
+  Place Details with map, optional image, and routes, Identify, Favorites, and Compare
+  implemented** with 229 offline tests.
   On-device map/tile and location/permission verification remains outstanding until a public map
   key and a stable Android device are available.
 - Android build/run: **debug APK builds**; the Infinix Android 13 device disconnected before the

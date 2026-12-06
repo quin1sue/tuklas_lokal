@@ -9,6 +9,7 @@ import '../models/app_category.dart';
 import '../models/identify_response.dart';
 import '../models/place_details.dart';
 import '../models/place_search_response.dart';
+import '../models/route_plan.dart';
 
 /// A user-safe API failure with the backend's stable code when one is available.
 class ApiException implements Exception {
@@ -111,6 +112,29 @@ class BackendApiClient {
     return _parse(result, PlaceDetailResponse.fromJson);
   }
 
+  /// Calculates one walking or driving route through `POST /api/v1/routes`.
+  ///
+  /// The destination must be a Tagaytay place. The origin is the user's current foreground
+  /// location and may be outside Tagaytay. Invalid local coordinates are rejected before any
+  /// request; the backend remains authoritative for scope and provider validation.
+  Future<RoutePlan> fetchRoute(RouteRequest request) async {
+    if (!request.isValid) {
+      throw ArgumentError.value(
+        request,
+        'request',
+        'Origin and destination must be finite WGS84 coordinates.',
+      );
+    }
+
+    final result = await _postJson(
+      _routesUri(),
+      request.toJson(),
+      fallbackMessage:
+          'The backend could not calculate this route. Please try again.',
+    );
+    return _parse(result, RoutePlan.fromJson);
+  }
+
   /// Uploads one image to `POST /api/v1/identify` as multipart field `image`.
   ///
   /// The file is streamed from [imagePath]; bytes are never kept by the client. The backend remains
@@ -177,6 +201,10 @@ class BackendApiClient {
     return _baseUri.replace(pathSegments: <String>[..._apiPath, 'identify']);
   }
 
+  Uri _routesUri() {
+    return _baseUri.replace(pathSegments: <String>[..._apiPath, 'routes']);
+  }
+
   Uri _placeDetailsUri(String providerPlaceId) {
     return _baseUri.replace(
       pathSegments: <String>[..._apiPath, 'places', providerPlaceId],
@@ -200,6 +228,38 @@ class BackendApiClient {
     try {
       final response = await _http
           .get(uri, headers: const {'Accept': 'application/json'})
+          .timeout(timeout);
+
+      return _decodeSuccess(response, fallbackMessage);
+    } on TimeoutException {
+      throw const ApiException(
+        code: 'timeout',
+        message: 'The request timed out.',
+      );
+    } on http.ClientException {
+      throw const ApiException(
+        code: 'network_error',
+        message: 'Could not reach the backend.',
+      );
+    }
+  }
+
+  /// Performs a JSON POST and applies the same success/error handling as a GET.
+  Future<({Map<String, dynamic> json, int statusCode})> _postJson(
+    Uri uri,
+    Map<String, dynamic> body, {
+    required String fallbackMessage,
+  }) async {
+    try {
+      final response = await _http
+          .post(
+            uri,
+            headers: const <String, String>{
+              'Accept': 'application/json',
+              'Content-Type': 'application/json; charset=utf-8',
+            },
+            body: jsonEncode(body),
+          )
           .timeout(timeout);
 
       return _decodeSuccess(response, fallbackMessage);

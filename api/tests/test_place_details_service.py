@@ -10,7 +10,7 @@ import pytest
 
 from api.content.loader import load_boundary
 from api.core.errors import AppError
-from api.integrations.geoapify import ProviderPlaceDetail
+from api.integrations.geoapify import ProviderPlaceDetail, ProviderPlaceImage
 from api.schemas.place import AppCategory
 from api.services.place_details import get_place_detail
 
@@ -29,6 +29,7 @@ def _detail(
     website: str | None = None,
     opening_hours: str | None = None,
     description: str | None = None,
+    image: ProviderPlaceImage | None = None,
 ) -> ProviderPlaceDetail:
     return ProviderPlaceDetail(
         provider_place_id=place_id,
@@ -40,6 +41,7 @@ def _detail(
         website=website,
         opening_hours=opening_hours,
         description=description,
+        image=image,
     )
 
 
@@ -145,3 +147,67 @@ def test_unnamed_place_falls_back_to_address() -> None:
     )
 
     assert place.name == "Tagaytay, Cavite"
+
+
+def test_optional_https_image_and_source_are_normalized() -> None:
+    image = ProviderPlaceImage(
+        url="https://upload.wikimedia.org/wikipedia/commons/place.jpg",
+        source_reference="Category:Place",
+        attribution="© OpenStreetMap contributors",
+        source_url="https://www.openstreetmap.org/copyright",
+        license="Open Database License",
+    )
+
+    place = _get_detail(RecordingClient(_detail(image=image)))
+
+    assert place.image is not None
+    assert place.image.url == "https://upload.wikimedia.org/wikipedia/commons/place.jpg"
+    assert place.image.attribution == (
+        "Wikimedia Commons: Category:Place · © OpenStreetMap contributors · "
+        "License: Open Database License"
+    )
+    assert place.image.source_url == "https://www.openstreetmap.org/copyright"
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://example.test/place.jpg",
+        "ftp://example.test/place.jpg",
+        "javascript:alert(1)",
+        "/relative/place.jpg",
+        "https://user:secret@example.test/place.jpg",
+        "https://example.test/place image.jpg",
+        "https://",
+        "https://example.test:not-a-port/place.jpg",
+    ],
+)
+def test_unsafe_or_invalid_image_urls_are_omitted(url: str) -> None:
+    place = _get_detail(
+        RecordingClient(
+            _detail(
+                image=ProviderPlaceImage(
+                    url=url,
+                    attribution="© OpenStreetMap contributors",
+                )
+            )
+        )
+    )
+
+    assert place.image is None
+
+
+def test_image_without_attribution_stays_optional_and_unfabricated() -> None:
+    place = _get_detail(
+        RecordingClient(
+            _detail(
+                image=ProviderPlaceImage(
+                    url="https://example.test/place.jpg",
+                )
+            )
+        )
+    )
+
+    assert place.image is not None
+    assert place.image.attribution is None
+    assert place.image.source_url is None

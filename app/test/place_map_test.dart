@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:tuklas_lokal/config/map_tile_config.dart';
 import 'package:tuklas_lokal/models/place_search_response.dart';
 import 'package:tuklas_lokal/theme/app_theme.dart';
@@ -160,6 +161,65 @@ void main() {
 
     expect(find.byKey(const Key('map-tile-error')), findsOneWidget);
     expect(find.textContaining('could not load'), findsOneWidget);
+  });
+
+  testWidgets('draws a real route with origin and destination markers', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _app(
+        PlaceMap(
+          places: <PlaceSummary>[_place('one', 14.124742, 120.998603)],
+          config: _config,
+          selectedPlaceId: 'one',
+          tileProvider: TestTileProvider(),
+          routeOrigin: const LatLng(14.1202, 120.9986),
+          routePoints: const <LatLng>[
+            LatLng(14.1202, 120.9986),
+            LatLng(14.1218, 120.9971),
+            LatLng(14.124742, 120.998603),
+          ],
+          routeRevision: 1,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('route-origin-marker')), findsOneWidget);
+    expect(find.byKey(const Key('route-destination-marker')), findsOneWidget);
+    expect(find.byKey(const Key('map-marker-one')), findsNothing);
+    final PolylineLayer<Object> layer = tester.widget<PolylineLayer<Object>>(
+      find.byType(PolylineLayer<Object>),
+    );
+    expect(layer.polylines, hasLength(1));
+    expect(layer.polylines.single.points, hasLength(3));
+
+    final FlutterMap map = tester.widget<FlutterMap>(find.byType(FlutterMap));
+    final FitCoordinates fit = map.options.initialCameraFit! as FitCoordinates;
+    expect(fit.coordinates, hasLength(5));
+  });
+
+  testWidgets('ignores malformed route points rather than drawing a line', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _app(
+        PlaceMap(
+          places: <PlaceSummary>[_place('one', 14.124742, 120.998603)],
+          config: _config,
+          tileProvider: TestTileProvider(),
+          routePoints: const <LatLng>[
+            LatLng(14.1202, 120.9986),
+            LatLng(91, 120.9971),
+          ],
+          routeRevision: 1,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(PolylineLayer<Object>), findsNothing);
+    expect(find.byKey(const Key('map-marker-one')), findsOneWidget);
   });
 
   testWidgets('shows map and data-source attribution', (tester) async {

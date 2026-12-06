@@ -8,11 +8,12 @@ Read the root [`../AGENTS.md`](../AGENTS.md) first. Scope and security rules the
 2. **Identify** — camera/gallery, preview, retake/replace, upload, candidate results, no-match/error.
 3. **Favorites** — local saved places, add/remove, persistence.
 4. **Compare** — local 2–3 place comparison using available fields.
-5. **Place Details** — reusable route from Discover, Identify candidates, Favorites, and Compare.
+5. **Place Details** — reusable route from Discover, Identify candidates, Favorites, and Compare,
+   including one explicit walking or driving route to the selected place.
 
 Keep navigation simple: four destinations plus details. Map/list is a Discover view toggle, not a
-fifth destination. No nearby/radius, geocoding, routing, interests, curated content, onboarding
-extras, or extra tabs. Do not add a Favorites/Compare backend.
+fifth destination. No nearby/radius, geocoding, turn-by-turn navigation, interests, curated content,
+onboarding extras, or extra tabs. Do not add a Favorites/Compare backend.
 
 ## Current state
 
@@ -35,6 +36,9 @@ extras, or extra tabs. Do not add a Favorites/Compare backend.
   clearing text keeps the category, and All omits `category`. `PlaceMap` renders Geoapify `osm-carto`
   tiles and backend-provided coordinates with `flutter_map`; Place Details embeds the same widget. Map tiles use the separate
   public `GEOAPIFY_MAP_API_KEY` and show Geoapify/OpenStreetMap attribution.
+- Place Details and Compare show at most one optional backend-supplied image through `PlacePhoto`.
+  Flutter uses the built-in network image cache; no image package or second provider was added.
+  Missing, loading, and failed images have explicit neutrals, and source attribution remains visible.
 - Identify uses `image_picker` through `PlaceImagePicker`/`DevicePlaceImagePicker`, which delegates
   to the Android system camera and photo picker. No `CAMERA` or storage permission is declared.
 - Current dependencies: Flutter SDK, `cupertino_icons`, `http`, `image_picker`, `http_parser`,
@@ -43,7 +47,8 @@ extras, or extra tabs. Do not add a Favorites/Compare backend.
   alternative, developer approval, and a note in `docs/TECH_STACK.md`.
 - `flutter_map` renders Geoapify raster tiles with a separate public `GEOAPIFY_MAP_API_KEY`; `latlong2`
   supplies its coordinate type. The key is not a backend secret and must never be the Places key.
-- `geolocator` provides opt-in, one-shot foreground location. No routing, image-processing, or
+- `geolocator` provides opt-in, one-shot foreground location. Routing uses the existing backend
+  client and `flutter_map` polyline support; no routing package, image-processing package, or
   state-management package is installed. Navigation uses built-in Flutter widgets; Favorites,
   Compare, and Location state use `ChangeNotifier`.
 
@@ -59,10 +64,10 @@ with the separate public map key.
 
 ### Hard prohibition
 
-Never call Geoapify Places/Geocoding or Gemini directly. Never embed a private Geoapify/Gemini key in
-code, assets, `--dart-define`, manifest, or Gradle. The only permitted client-side Geoapify value is
-the public map-tile key `GEOAPIFY_MAP_API_KEY`, which must be a separate key from the backend Places
-key and must never be logged.
+Never call Geoapify Places/Geocoding/Routing or Gemini directly. Never embed a private
+Geoapify/Gemini key in code, assets, `--dart-define`, manifest, or Gradle. The only permitted
+client-side Geoapify value is the public map-tile key `GEOAPIFY_MAP_API_KEY`, which must be a
+separate key from the backend Places key and must never be logged.
 
 ## Backend integration
 
@@ -88,6 +93,9 @@ key and must never be logged.
   Outcomes are `matched`, `possible_matches`, `insufficient_evidence`, or `no_matches`; candidates
   contain a normalized place plus deterministic `match_reasons`. No confidence score. See
   `docs/AI_SCANNER.md`.
+- Routes: `POST /api/v1/routes` with `origin`, `destination`, and `walking|driving`. Returns
+  `profile`, `distance_meters`, `duration_seconds`, a GeoJSON `LineString`, and `attribution`.
+  The destination is Tagaytay-restricted; an origin outside Tagaytay is allowed. No route is `404`.
 - Nearby exists in backend but is deferred; do not call or build UI for it.
 
 ## Screen and state rules
@@ -101,17 +109,22 @@ key and must never be logged.
   labels; denial must not block name/category search. It is not sent to
   search, does not order results, and is never requested on launch.
 - Details: render optional fields only when non-null; show "Not available" for important missing
-  values; never fabricate open/closed status. Show a compact map only for provider coordinates that
-  pass the client-side finite/WGS84 guard. Show a straight-line Distance row from shared location or
-  an honest unavailable fallback.
+  values; never fabricate open/closed status. Show at most one provider image near the top when the
+  backend supplies a safe HTTPS URL, with visible source attribution, a neutral missing state, a
+  loading state, and a failure fallback. Never substitute a stock/generated image or request another
+  image source. Show a compact map only for provider coordinates that pass the client-side
+  finite/WGS84 guard. Show a straight-line distance row labelled as straight-line, distinct from a
+  route distance. Add a route action that asks for Walking or Driving only after the user taps it;
+  never request location or a route on Details load.
 - Discover map: one Map/List toggle; list behavior unchanged; markers use provider coordinates; fit
   the initial camera to available results; selecting a marker shows a compact card; open the same
   Details screen. Empty, all-invalid, missing-key, and tile-error states are explicit. Never invent a
   coordinate or fallback location.
 - Map attribution is always visible on rendered tiles: "Powered by Geoapify · © OpenStreetMap
   contributors" for the `osm-carto` style. Do not crop or hide it.
-- Map browsing must not require device location. Do not add a current-location marker without a
-  separate approved requirement; this slice adds distance labels only.
+- Map browsing must not require device location. A current-location marker is allowed only at the
+  start of an explicitly requested route. Draw real route geometry as a polyline, include origin and
+  destination markers, fit the camera to the route, and never draw a straight line as a route.
 - Identify: preview image before upload; allow retake/replace; show AI-processing notice; handle
   invalid image, AI failure, provider failure, timeout, insufficient evidence, no match, retry.
   Never display AI text as place fact.
@@ -133,16 +146,17 @@ key and must never be logged.
 
 ## Device location and permissions
 
-- Foreground only and one-shot. Request only after an explicit Discover action; never on launch,
-  from every screen, or from a position stream. Never request background location.
+- Foreground only and one-shot. Request only after an explicit distance or route action; never on
+  launch, from every screen, or from a position stream. Never request background location.
 - The shared `LocationStore` owns status and the current position. Screens read it; they do not call
   `geolocator` directly. Handle not-requested/requesting/available/denied/denied-forever/
   services-off/unavailable/error distinctly, with retry and Android settings actions where relevant.
 - Search must remain usable if location is denied; no manual geocoding or nearby fallback exists.
 - Use the shared finite/WGS84 guard and tested haversine formatter. Say "straight-line" and never
   label distance as walking or driving distance. Do not fabricate zero for missing data.
-- Never log, persist, or send precise coordinates to the backend. Do not add location ordering,
-  routing, navigation, or a current-location map marker in this slice.
+- Never log or persist precise coordinates. The only backend transmission is the origin of an
+  explicit route request, and it is not logged or stored. Do not add location ordering,
+  turn-by-turn navigation, or background tracking.
 
 ## Models
 

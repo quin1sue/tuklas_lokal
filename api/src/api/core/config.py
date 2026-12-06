@@ -2,9 +2,10 @@
 
 Precedence follows ``pydantic-settings``: real environment variables win over ``.env`` values.
 Provider credentials are declared here but enforced in the integration that uses them: the lifespan
-requires ``GEOAPIFY_PLACES_API_KEY`` because place search cannot work without it. Place Details
-uses ``GEOAPIFY_PLACE_DETAILS_API_KEY`` when it is set and otherwise falls back to the Places key,
-because a Geoapify project key works across its APIs. Geocoding stays deferred. ``AI_API_KEY`` is
+requires ``GEOAPIFY_PLACES_API_KEY`` because place search and routing cannot work without it. Place
+Details uses ``GEOAPIFY_PLACE_DETAILS_API_KEY`` when it is set and otherwise falls back to the Places
+key, because a Geoapify project key works across its APIs. Routing also reuses the Places key.
+Geocoding stays deferred. ``AI_API_KEY`` is
 required for the Identify endpoint, but its absence does not prevent the rest of the local backend
 from starting; Identify returns an explicit ``ai_error`` until it is configured.
 """
@@ -36,7 +37,8 @@ class Settings(BaseSettings):
     api_host: str = "127.0.0.1"
     api_port: int = 8000
 
-    # Provider credentials. Backend-only, never logged. Only the Places key is required today.
+    # Provider credentials. Backend-only, never logged. The Places key is required and is also
+    # reused for Routing; Geoapify project keys work across its APIs.
     geoapify_places_api_key: SecretStr | None = None
     geoapify_geocoding_api_key: SecretStr | None = None
     geoapify_place_details_api_key: SecretStr | None = None

@@ -13,15 +13,16 @@ LOG_FORMAT = "%(asctime)s %(levelname)-8s %(name)s: %(message)s"
 DATE_FORMAT = "%Y-%m-%dT%H:%M:%S%z"
 
 # Covers ``apiKey`` as well as common spellings used by other providers. The value ends at a query
-# separator, whitespace, or quote so surrounding URL context remains readable.
-_SECRET_QUERY_PARAM = re.compile(
-    r"(?i)\b(api[_-]?key|access[_-]?token|token|key)=([^&\s\"']+)"
+# separator, whitespace, or quote so surrounding URL context remains readable. Routing waypoints
+# are precise user coordinates, so they are redacted for the same reason as credentials.
+_SENSITIVE_QUERY_PARAM = re.compile(
+    r"(?i)\b(api[_-]?key|access[_-]?token|token|key|waypoints)=([^&\s\"']+)"
 )
 
 
 def redact_secrets(message: str) -> str:
-    """Replace key-like query parameter values with a fixed marker."""
-    return _SECRET_QUERY_PARAM.sub(r"\1=[REDACTED]", message)
+    """Replace key-like and routing-waypoint query values with a fixed marker."""
+    return _SENSITIVE_QUERY_PARAM.sub(r"\1=[REDACTED]", message)
 
 
 class SecretRedactingFormatter(logging.Formatter):
@@ -44,3 +45,6 @@ def configure_logging(level: str) -> None:
     handler = logging.StreamHandler()
     handler.setFormatter(SecretRedactingFormatter(LOG_FORMAT, DATE_FORMAT))
     logging.basicConfig(level=level, handlers=[handler], force=True)
+    # httpx logs complete request URLs at INFO. Routing coordinates are in the query string, so
+    # keep that dependency quiet even before the formatter's defensive redaction is applied.
+    logging.getLogger("httpx").setLevel(logging.WARNING)

@@ -97,6 +97,14 @@ def test_parses_documented_fields() -> None:
     assert detail.website == "https://example.com/olivarez-plaza"
     assert detail.opening_hours == "Mo-Su 10:00-21:00"
     assert detail.description == "Synthetic fixture description for offline tests."
+    assert detail.image is not None
+    assert detail.image.url == (
+        "https://upload.wikimedia.org/wikipedia/commons/example-olivarez.jpg"
+    )
+    assert detail.image.source_reference == "Category:Olivarez Plaza"
+    assert detail.image.attribution == "© OpenStreetMap contributors"
+    assert detail.image.source_url == "https://www.openstreetmap.org/copyright"
+    assert detail.image.license == "Open Database License"
 
 
 def test_missing_optional_fields_are_none_and_address_falls_back() -> None:
@@ -109,6 +117,8 @@ def test_missing_optional_fields_are_none_and_address_falls_back() -> None:
         "website",
         "opening_hours",
         "description",
+        "wiki_and_media",
+        "datasource",
     ):
         properties.pop(key)
 
@@ -123,6 +133,45 @@ def test_missing_optional_fields_are_none_and_address_falls_back() -> None:
     assert detail.website is None
     assert detail.opening_hours is None
     assert detail.description is None
+    assert detail.image is None
+
+
+@pytest.mark.parametrize(
+    "media",
+    [
+        "https://example.test/not-an-object.jpg",
+        {"image": 42, "wikimedia_commons": ["Category:Broken"]},
+        {"image": "   ", "wikimedia_commons": None},
+    ],
+)
+def test_malformed_media_metadata_does_not_fail_the_place(media: object) -> None:
+    payload = _payload()
+    payload["features"][0]["properties"]["wiki_and_media"] = media
+
+    detail = _run_details(
+        httpx.MockTransport(lambda _request: httpx.Response(200, json=payload))
+    )
+
+    assert detail is not None
+    assert detail.name == "Olivarez Plaza"
+    assert detail.image is None
+
+
+def test_missing_attribution_is_preserved_as_absent() -> None:
+    payload = _payload()
+    properties = payload["features"][0]["properties"]
+    properties.pop("datasource")
+    properties["wiki_and_media"].pop("wikimedia_commons")
+
+    detail = _run_details(
+        httpx.MockTransport(lambda _request: httpx.Response(200, json=payload))
+    )
+
+    assert detail is not None
+    assert detail.image is not None
+    assert detail.image.attribution is None
+    assert detail.image.source_url is None
+    assert detail.image.license is None
 
 
 def test_empty_features_means_the_place_is_unavailable() -> None:
