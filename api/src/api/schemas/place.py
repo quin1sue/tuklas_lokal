@@ -5,6 +5,7 @@ client sees only this enum, which mirrors the MVP's initial category list.
 """
 
 from enum import StrEnum
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -68,22 +69,39 @@ class NearbyPlace(PlaceSummary):
 class PlaceImage(BaseModel):
     """One optional representative image supplied with a place.
 
-    The provider may omit this entirely. ``url`` has already passed HTTPS validation in the service;
-    no image is synthesized, searched for, or downloaded by the backend.
+    The image may come from Geoapify's place metadata or the Wikimedia Commons fallback. ``url``
+    and every optional URL have already passed HTTPS validation in the service; no image is
+    downloaded or proxied by the backend. A Commons image is still text-matched metadata, not
+    visual verification of the photograph.
     """
 
     url: str = Field(
-        description="HTTPS image URL supplied by the provider's wiki_and_media metadata.",
+        description="HTTPS image URL suitable for display.",
         examples=["https://upload.wikimedia.org/wikipedia/commons/example.jpg"],
+    )
+    provider: Literal["geoapify", "wikimedia_commons"] | None = Field(
+        default=None,
+        description="Where the normalized image metadata came from. Null for older responses that "
+        "predate source tagging.",
     )
     attribution: str | None = Field(
         default=None,
-        description="Provider/source credit for the image metadata, including a Wikimedia Commons "
-        "reference when supplied. Image licensing may differ from place-data licensing.",
+        description="Creator/source credit supplied by the image provider. A Geoapify image may "
+        "carry only place-data attribution; that must not be described as the photo's license.",
     )
     source_url: str | None = Field(
         default=None,
-        description="HTTPS source/copyright URL supplied by the provider, when present.",
+        description="HTTPS Commons file page for a Wikimedia image, or the provider-supplied "
+        "source/copyright URL for a Geoapify image.",
+    )
+    license_name: str | None = Field(
+        default=None,
+        description="Image-specific license name. Absent when the provider does not supply one; "
+        "never inferred from the OSM database license.",
+    )
+    license_url: str | None = Field(
+        default=None,
+        description="HTTPS image-specific license URL when the provider supplies one.",
     )
 
 

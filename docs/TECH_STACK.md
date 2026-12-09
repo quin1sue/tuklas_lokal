@@ -1,11 +1,11 @@
 # Technology Stack — Frozen Submission
 
-**Status:** Frozen 2026-12-01; map/location amendments 2026-12-03 and routing amendment 2026-12-06.
-Scope is canonical in [`MVP.md`](MVP.md); D-021 records the reduction, D-027 adds
-`flutter_map`/`latlong2` and map tiles, D-029 adds foreground `geolocator` and distance display, and
-D-032 adds Geoapify Routing. Only technologies already present or
-required by the retained flows are listed. Further dependencies still need a current need and
-approval.
+**Status:** Frozen 2026-12-01; map/location amendments 2026-12-03, routing amendment 2026-12-06, and
+Commons image fallback 2026-12-09. Scope is canonical in [`MVP.md`](MVP.md); D-021 records the
+reduction, D-027 adds `flutter_map`/`latlong2` and map tiles, D-029 adds foreground `geolocator` and
+distance display, D-032 adds Geoapify Routing, and D-033 adds the backend-only Wikimedia Commons
+fallback. Only technologies already present or required by the retained flows are listed. Further
+dependencies still need a current need and approval.
 
 | Area | Technology | Status / rationale |
 |---|---|---|
@@ -27,7 +27,7 @@ approval.
 | Flutter image input | `image_picker` 1.2.4 | Accepted; system camera/photo picker, no Android camera or storage permission. Real-device capture unverified |
 | Flutter local storage | `shared_preferences` 2.5.6 | Accepted for Favorites only; one JSON array, no database, device-local with no sync. Compare is memory-only |
 | Flutter map | `flutter_map` 8.4.x (Dart SDK 3.6+, Flutter 3.27+), `latlong2` 0.10.x | Accepted for raster map tiles with markers and camera fitting; no Google Maps SDK. Requires a separate public Geoapify map key |
-| Flutter place image | Built-in `Image.network` / `ImageCache` | Accepted for at most one optional provider image; no image-cache package, gallery, or second provider. Missing/failed downloads use local placeholders |
+| Flutter place image | Built-in `Image.network` / `ImageCache` | Accepted for at most one optional backend-supplied image; no image-request package, gallery, or client-side Commons/Geoapify call. Missing/failed downloads use local placeholders |
 | Map tiles | Geoapify `osm-carto` raster, zoom 0–20 | Verified URL `https://maps.geoapify.com/v1/tile/osm-carto/{z}/{x}/{y}.png?apiKey=...`; attribution required |
 | Flutter state | `StatefulWidget`/`ChangeNotifier` first | Keep MVP light; no framework by default. Shared `FavoritesStore`, `CompareStore`, and `LocationStore` in `HomeShell` |
 | Flutter navigation | Built-in `NavigationBar` + `IndexedStack`; plain `Navigator` for details | Implemented for four destinations and full-screen details; no routing package |
@@ -47,15 +47,20 @@ re-verified on 2026-12-03. Re-verify before relying on provider details.
   opening-hours text, description, and optional `wiki_and_media` fields. `wiki_and_media.image` is a
   single image URL when the source data has one; `wikimedia_commons` is a reference, not a URL. The
   image is not guaranteed and no gallery, author, or image-specific license is supplied.
+- **Commons fallback:** the MediaWiki Action API supports `list=search` in namespace 6 and
+  `prop=imageinfo` with `url|mime|size|extmetadata`. D-033 uses a bounded search and one metadata
+  request when Geoapify has no safe image, requiring a Commons file page, creator, license name/URL,
+  supported MIME, and conservative title/location evidence. No credential is used.
 - **No documented ratings, review counts, reviews, price level, galleries, or multiple photos.** Do
-  not fabricate. One optional image is exposed under D-031.
+  not fabricate. One optional image is exposed under D-031/D-033.
 - **Routing:** `GET /v1/routing` with `mode=walk` or `drive`, `waypoints=lat,lon|lat,lon`,
   `format=geojson`, and `units=metric`. GeoJSON geometry is a `MultiLineString` in `[lon, lat]`
   order; distance is meters and time is seconds. The backend normalizes it to one `LineString`.
   Routing reuses the Places key; no separate credential is required.
 - **Attribution:** "© OpenStreetMap contributors" always; "Powered by Geoapify" on the Free plan.
-  Preserve the image's supplied Wikimedia reference and `datasource` attribution/license. Show the
-  route/place attribution supplied by the backend.
+  Preserve the image's supplied Wikimedia reference and `datasource` attribution; never present the
+  OSM datasource license as the photograph's license. Commons images must carry their own creator,
+  license name, license URL, and file page. Show the route/place attribution supplied by the backend.
 - **Credits:** Free plan 3,000/day, about 5 requests/second; Places about 1 credit per 20 results;
   Details 1 credit for `details`.
 - **Map tiles:** Geoapify `osm-carto` raster tiles at

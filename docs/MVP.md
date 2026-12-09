@@ -1,10 +1,11 @@
 # Tuklas Lokal — Submission MVP
 
 **Status:** Frozen 2026-12-01, amended 2026-12-03 for map/list discovery, the Details map,
-foreground location/distance, and one optional provider image, and 2026-12-06 for one explicit
-walking/driving route. See [`PRD.md`](PRD.md) for product requirements, [`ROADMAP.md`](ROADMAP.md)
-for order, D-021 for the scope freeze, D-027 for maps, D-029 for location/distance, D-031 for place
-images, and D-032 for routing in [`DECISIONS.md`](DECISIONS.md).
+foreground location/distance, and one optional provider image, 2026-12-06 for one explicit
+walking/driving route, and 2026-12-09 for the conservative Commons image fallback. See
+[`PRD.md`](PRD.md) for product requirements, [`ROADMAP.md`](ROADMAP.md) for order, D-021 for the
+scope freeze, D-027 for maps, D-029 for location/distance, D-031/D-033 for place images, and D-032
+for routing in [`DECISIONS.md`](DECISIONS.md).
 
 ## Objective
 
@@ -47,8 +48,9 @@ image clues only. Geoapify supplies candidate/place records.
 - **C. Place details**
   - `GET /api/v1/places/{provider_place_id}`.
   - Display only fields the backend supplies; missing optional fields are honest.
-  - Display at most one optional image from Geoapify's documented place media metadata, with source
-    attribution, loading, missing, and failed states. No galleries or additional image providers.
+  - Display at most one optional image: a safe Geoapify place-media image first, otherwise the
+    conservative, cached Wikimedia Commons fallback under D-033, with source/attribution/license,
+    loading, missing, and failed states. No galleries or client-side provider calls.
   - Display a compact location map centered on provider coordinates and a straight-line distance
     when shared location is available.
   - Offer a user-initiated Walking or Driving route. Reuse the shared foreground location, request
@@ -96,20 +98,21 @@ If time runs short, cut polish and breadth before cutting A–E.
 - Interest preferences, recommendation engine, curated Featured/Hidden Gems.
 - Favorites/Compare backends.
 - Authentication, accounts, database, cloud persistence.
-- Pagination, caching, rate-limiting infrastructure.
+- Pagination and rate-limiting infrastructure. The only cache is the bounded in-memory Commons
+  image-selection cache from D-033.
 - Reviews, ratings, price levels, user photos, image galleries, and multiple provider images. The
-  single optional provider image from D-031 is in scope.
+  single optional image from D-031/D-033 is in scope.
 - AI chat, multi-agent workflows, fine-tuning, complex ranking.
 - Public hosting, iOS/web polish.
 
-## Backend status — verified against code on 2026-12-06
+## Backend status — verified against code on 2026-12-09
 
 | Capability | Status | Evidence / limitation |
 |---|---|---|
 | FastAPI foundation, settings, logging, error envelope | **Verified offline** | App creates, health route exists, tests pass |
 | Tagaytay boundary + `GET /api/v1/scope/check` | **Verified offline** | Checked-in OSM polygon, point-in-polygon, tests |
 | `GET /api/v1/places/search` | **Verified offline + live smoke** | Name/category search, boundary enforcement, normalized results, and errors; live `Picnic Grove` request passed |
-| `GET /api/v1/places/{provider_place_id}` | **Verified offline + live smoke** | Provider-id details, boundary check, normalized fields, optional validated image metadata, and errors; live Details request passed |
+| `GET /api/v1/places/{provider_place_id}` | **Verified offline + live smoke** | Provider-id details, boundary check, normalized fields, optional Geoapify image plus conservative cached Commons fallback, and errors; live Details request passed |
 | `GET /api/v1/discover/nearby` | **Implemented, deferred** | Code and tests exist, but it is outside the submission and must not be extended |
 | `POST /api/v1/identify` + AI workflow | **Implemented; offline suite + live smoke** | Image validation, Gemini clue schema/client, bounded Geoapify retrieval, deterministic ranking, and errors; live smoke used a synthetic sign image, so real-photo accuracy is unverified |
 | `POST /api/v1/routes` | **Implemented; offline suite + live provider check** | Walking/driving profiles, destination-only Tagaytay check, normalized LineString, distance/time, attribution, no-route and provider errors; physical-device route unverified |
@@ -152,9 +155,9 @@ real-photo accuracy remains unverified.
   still works when location is denied. (offline tests; device prompts pending)
 - [x] Details show only supplied fields, a compact location map, straight-line distance, and provider
   attribution.
-- [x] Details show one optional provider image when supplied, with source attribution and loading,
-  missing, and failure fallbacks; Compare reuses the same cached image. (offline tests; Tagaytay
-  provider coverage unverified)
+- [x] Details show one optional image when supplied, with source attribution/license and loading,
+  missing, and failure fallbacks; Compare reuses the same cached image. (offline tests with mocked
+  Geoapify and Commons; live Tagaytay Commons coverage and rendering unverified)
 - [x] An explicit Details action offers Walking or Driving, reuses or requests foreground location
   only after that choice, draws the provider route with origin/destination markers, and shows route distance,
   duration, loading, no-route, retry, and clear states. (offline tests; physical-device route pending)

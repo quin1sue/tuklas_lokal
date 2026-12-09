@@ -19,11 +19,12 @@ Do **not** add:
   **implemented but deferred**; preserve it as-is unless a test requires a compatibility fix.
 - Turn-by-turn navigation, geocoding, autocomplete, address search, maps, radius filters, route
   history, multiple destinations, or offline routing.
-- Authentication, accounts, database, ORM, migrations, cloud persistence, caching, pagination, or
-  rate-limiting infrastructure.
+- Authentication, accounts, database, ORM, migrations, cloud persistence, pagination, or
+  rate-limiting infrastructure. The only permitted cache is the bounded in-memory Commons
+  image-selection cache required by D-033.
 - Reviews, ratings, price levels, galleries, multiple images, recommendations, curated content, AI
-  chat, agents, or fine-tuning. One optional provider image from the documented Place Details
-  metadata is allowed under D-031.
+  chat, agents, or fine-tuning. One optional provider image is allowed: Geoapify metadata first,
+  then the conservative Wikimedia Commons fallback under D-033.
 - New dependencies or architecture refactors without a current need and approval.
 
 Implement minimally and purposefully. Do not claim unfinished work is complete.
@@ -46,7 +47,9 @@ Implement minimally and purposefully. Do not claim unfinished work is complete.
   routing credential is required or exposed.
 - `GEOAPIFY_GEOCODING_API_KEY` is unused/deferred.
 - `AI_API_KEY` is optional until Identify exists; exact Gemini model/API is **Pending** (D-015).
-- Never log settings, keys, full provider URLs containing keys, image bytes, or precise coordinates.
+- `WIKIMEDIA_COMMONS_API` is a credential-free HTTPS MediaWiki endpoint; the client rejects an
+  unsafe configured URL. Never log settings, keys, full provider URLs containing keys, image bytes,
+  search text, or precise coordinates.
 - No map-tile key or tile proxy belongs here.
 
 ## Geoapify rules
@@ -64,15 +67,18 @@ Verified 2026-11-29/30; re-check official docs before relying on details.
 - Do not expose raw category keys, provider payloads, ratings, price levels, unsupported contact
   fields, or galleries. The documented single optional
   `properties.wiki_and_media.image` may be normalized into the app image contract when its URL is
-  safe HTTPS; no extra image request or scraping is allowed.
+  safe HTTPS. If it is absent or unsafe, one conservative Commons fallback may run under D-033;
+  scraping, arbitrary hosts, and client-side provider calls remain forbidden.
 - Routing uses `GET /v1/routing` with `mode=walk` or `drive`, `waypoints=lat,lon|lat,lon`,
   `format=geojson`, and `units=metric`. GeoJSON geometry is a provider `MultiLineString` in
   `[lon, lat]` order; normalize it to one app `LineString`. Distance is meters; time is seconds.
   Provider `400` means invalid parameters or a route beyond the mode limit; treat it as
   `no_results`, map `429` to `quota_exceeded`, and other failures safely.
 - Attribution: "© OpenStreetMap contributors" and "Powered by Geoapify" on the Free plan. For an
-  image, preserve the supplied Wikimedia Commons reference and `datasource` attribution/license;
-  never invent an image author or license.
+  image, preserve the supplied Wikimedia Commons reference and `datasource` attribution; never
+  treat the OSM datasource license as the photograph's license, and never invent an image author or
+  license. A Commons fallback must preserve its file page, creator/attribution, license name, and
+  license URL, or be rejected.
 
 Nearby-specific Geoapify behavior (circle/proximity/radius) is historical and deferred. Do not use it
 to justify new submission work.

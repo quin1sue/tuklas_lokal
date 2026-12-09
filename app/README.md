@@ -130,8 +130,9 @@ Android networking:
 
 - Flutter foundation: four-destination shell and shared theme implemented.
 - Name/category search, results list, and Place Details: implemented. Category filtering uses the
-  existing Search endpoint; no category-list request is made. Place Details and Compare show an
-  optional single Geoapify image, reusing Flutter's built-in image cache without a new package.
+  existing Search endpoint; no category-list request is made. Place Details and Compare show at
+  most one optional backend-supplied image (Geoapify or the conservative Commons fallback), with
+  attribution/license/source and Flutter's built-in image cache; Flutter never calls either provider.
 - AI Identify: camera/gallery, preview, retake/replace, multipart upload, four outcome views, error
   retry, and candidate-to-Details navigation implemented.
 - Favorites: local add/remove/list/persistence implemented with `shared_preferences`.
@@ -147,7 +148,7 @@ Android networking:
   typed request/response models, real polyline and route bounds, origin/destination markers, route
   distance and duration distinct from straight-line distance, cancel/stale-response protection,
   no-route and retry states. Offline-tested; no physical-device route was verified.
-- Offline Flutter suite: **229 tests pass**; map tests inject an in-memory tile provider, location
+- Offline Flutter suite: **230 tests pass**; map tests inject an in-memory tile provider, location
   tests inject a fake device provider, image tests inject in-memory or failing providers, and route
   tests inject backend responses and never call Geoapify.
 - Place Details: implemented from Discover, Identify, Favorites, and Compare, with typed contract

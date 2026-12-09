@@ -33,6 +33,8 @@ class PlacePhoto extends StatelessWidget {
   static const Key errorKey = Key('place-photo-error');
   static const Key imageKey = Key('place-photo-image');
   static const Key attributionKey = Key('place-photo-attribution');
+  static const Key licenseKey = Key('place-photo-license');
+  static const Key licenseUrlKey = Key('place-photo-license-url');
   static const Key sourceKey = Key('place-photo-source');
 
   @override
@@ -96,16 +98,30 @@ class PlacePhoto extends StatelessWidget {
         if (value != null) ...<Widget>[
           const SizedBox(height: AppSpacing.sm),
           Text(
-            value.attribution == null
-                ? 'Image supplied via OpenStreetMap place data'
-                : 'Image source: ${value.attribution}',
+            _attributionLabel(value),
             key: attributionKey,
             style: text.bodySmall?.copyWith(color: AppColors.textSecondary),
           ),
+          if (value.licenseName != null) ...<Widget>[
+            const SizedBox(height: AppSpacing.xs),
+            Text(
+              'License: ${value.licenseName}',
+              key: licenseKey,
+              style: text.bodySmall?.copyWith(color: AppColors.textSecondary),
+            ),
+          ],
+          if (value.licenseUrl != null) ...<Widget>[
+            const SizedBox(height: AppSpacing.xs),
+            SelectableText(
+              'License URL: ${value.licenseUrl}',
+              key: licenseUrlKey,
+              style: text.bodySmall?.copyWith(color: AppColors.textSecondary),
+            ),
+          ],
           if (value.sourceUrl != null) ...<Widget>[
             const SizedBox(height: AppSpacing.xs),
             SelectableText(
-              'Metadata source: ${value.sourceUrl}',
+              'Source: ${value.sourceUrl}',
               key: sourceKey,
               style: text.bodySmall?.copyWith(color: AppColors.textSecondary),
             ),
@@ -113,6 +129,23 @@ class PlacePhoto extends StatelessWidget {
         ],
       ],
     );
+  }
+
+  static String _attributionLabel(PlaceImage image) {
+    final String source = switch (image.provider) {
+      PlaceImageProvider.wikimediaCommons => 'Wikimedia Commons',
+      PlaceImageProvider.geoapify => 'Geoapify place metadata',
+      null => '',
+    };
+    final String? attribution = image.attribution;
+    if (source.isEmpty) {
+      return attribution == null
+          ? 'Image supplied via OpenStreetMap place data'
+          : 'Image source: $attribution';
+    }
+    return attribution == null
+        ? 'Image source: $source'
+        : 'Image source: $source · $attribution';
   }
 }
 

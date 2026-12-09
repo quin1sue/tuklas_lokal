@@ -17,8 +17,10 @@ Tuklas Lokal is an Android-first Flutter application with a local FastAPI backen
   search and does not order results. There is no radius filter, nearby endpoint, geocoding, or
   turn-by-turn navigation.
 - **Place Details:** provider-backed fields only, missing optional values shown honestly, one
-  optional provider image with source/loading/fallback states, compact location map, straight-line
-  distance when available, attribution, and an explicit Walking or Driving route action.
+  optional image (safe Geoapify media first, then a conservative Commons fallback), with
+  attribution/license/source and loading/missing/fallback states, compact location map,
+  straight-line distance when available, attribution, and an explicit Walking or Driving route
+  action.
 - **Walking and driving routes:** one route to the selected place through FastAPI/Geoapify, with
   real polyline geometry, route distance, estimated time, origin/destination markers, loading,
   retry, no-route, and permission outcomes. The route is never requested automatically.
@@ -41,7 +43,7 @@ provider photo galleries, or multiple images. See [`docs/MVP.md`](docs/MVP.md) f
 | Compare | Implemented in Flutter as in-memory selection (maximum 3); no persistence or sync |
 | Map/list discovery and Details map | Implemented with `flutter_map` + Geoapify `osm-carto` tiles; offline tests pass. Live tiles pending a separate public map key |
 | Category browsing | All + eight app-owned category chips, category-only and name+category search, stale-response protection, and List/Map synchronization; offline-tested |
-| Optional place image | Single provider image from Geoapify `wiki_and_media`, with source attribution, loading/missing/failure states, and Compare reuse; offline-tested. Tagaytay image coverage unverified |
+| Optional place image | Safe Geoapify `wiki_and_media` image first, then a conservative cached Commons fallback with creator/license/source validation and visible metadata; offline-tested. Live Commons retrieval, Tagaytay coverage, and text-match accuracy unverified |
 | Foreground location and distance | Implemented with `geolocator` and shared opt-in state; offline-tested. Real permission prompts and GPS distance remain device-unverified |
 | Walking and driving routes | Backend and Flutter implemented; offline-tested. A live provider route was checked separately; physical-device route and permission flow remains unverified |
 | Nearby discovery | Implemented in backend but deferred; not a submission feature |
@@ -57,12 +59,13 @@ passed; real-photo Identify accuracy remains unverified. One live Geoapify Routi
 Flutter (Android) → FastAPI backend → Geoapify Places (search/details)
                                    → Geoapify Routing (walking/driving)
                                    → Gemini (image clue extraction only)
+                                   → Wikimedia Commons (conservative image fallback)
 ```
 
 FastAPI keeps provider/AI credentials private, enforces the Tagaytay boundary, validates inputs,
 normalizes provider data, and returns app-owned schemas. Flutter never calls Geoapify Places,
-Routing, or Gemini directly; it only fetches Geoapify raster map tiles with a separate public map
-key. Favorites and Compare are device-local. Current location stays in Flutter memory except for the
+Routing, Gemini, or Wikimedia Commons directly; it only fetches Geoapify raster map tiles with a
+separate public map key. Favorites and Compare are device-local. Current location stays in Flutter memory except for the
 origin of an explicitly requested route, which is sent to the local backend and not logged or
 stored. No database or authentication exists.
 
@@ -101,7 +104,7 @@ stored. No database or authentication exists.
 - [`docs/PROJECT_SETUP.md`](docs/PROJECT_SETUP.md) — setup, verification, blockers
 - [`docs/DECISIONS.md`](docs/DECISIONS.md) — decision log (D-021 scope freeze, D-027 map amendment,
   D-029 foreground location/distance, D-030 category browsing, D-031 optional place image,
-  D-032 walking/driving routes)
+  D-032 walking/driving routes, D-033 Commons image fallback)
 - [`api/README.md`](api/README.md), [`app/README.md`](app/README.md) — subproject details
 
 Read [`AGENTS.md`](AGENTS.md), then [`api/AGENTS.md`](api/AGENTS.md) or

@@ -1,15 +1,41 @@
 import 'app_category.dart';
 
+/// The backend source of one optional place image.
+///
+/// Unknown future values are treated as null rather than breaking the optional image.
+enum PlaceImageProvider {
+  geoapify,
+  wikimediaCommons;
+
+  static PlaceImageProvider? fromJson(Object? value) {
+    return switch (value) {
+      'geoapify' => PlaceImageProvider.geoapify,
+      'wikimedia_commons' => PlaceImageProvider.wikimediaCommons,
+      _ => null,
+    };
+  }
+}
+
 /// Optional single provider image, already validated as HTTPS by the backend.
 ///
 /// The image is never synthesized locally. A malformed or unsafe optional image object is ignored
 /// rather than failing the entire place: the screen can still show every other Details field.
 class PlaceImage {
-  const PlaceImage({required this.url, this.attribution, this.sourceUrl});
+  const PlaceImage({
+    required this.url,
+    this.provider,
+    this.attribution,
+    this.sourceUrl,
+    this.licenseName,
+    this.licenseUrl,
+  });
 
   final String url;
+  final PlaceImageProvider? provider;
   final String? attribution;
   final String? sourceUrl;
+  final String? licenseName;
+  final String? licenseUrl;
 
   static PlaceImage? tryParse(Object? value) {
     if (value is! Map<String, dynamic>) {
@@ -21,8 +47,11 @@ class PlaceImage {
     }
     return PlaceImage(
       url: url.trim(),
+      provider: PlaceImageProvider.fromJson(value['provider']),
       attribution: _optionalString(value['attribution']),
       sourceUrl: _safeHttpsUrl(value['source_url']),
+      licenseName: _optionalString(value['license_name']),
+      licenseUrl: _safeHttpsUrl(value['license_url']),
     );
   }
 

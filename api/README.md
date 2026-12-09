@@ -14,15 +14,16 @@ Read [`AGENTS.md`](AGENTS.md) before changing this directory. Product scope is i
 | `GET /health` | Verified offline | Liveness only |
 | `GET /api/v1/scope/check` | Verified offline | Tagaytay point-in-polygon |
 | `GET /api/v1/places/search` | **Live smoke passed** | Normalized results, boundary enforced |
-| `GET /api/v1/places/{provider_place_id}` | **Live smoke passed** | Provider details, local scope check |
+| `GET /api/v1/places/{provider_place_id}` | **Live smoke passed; Commons fallback offline-tested** | Provider details, local scope check, optional Geoapify/Wikimedia image |
 | `POST /api/v1/identify` | **Live smoke passed** | Synthetic sign image; real-photo accuracy unverified |
 | `POST /api/v1/routes` | **Implemented; offline tests plus a live provider check** | Walking/driving route, Tagaytay destination, normalized LineString |
 | `GET /api/v1/discover/nearby` | **Implemented, deferred** | Retained code; not a submission feature; do not extend |
 
-The suite has **326 offline tests**. Live Geoapify Search and Place Details passed on 2026-12-01, a
+The suite has **388 offline tests**. Live Geoapify Search and Place Details passed on 2026-12-01, a
 live Identify smoke test with a generated sign image passed, and live walking and driving routes
-were checked on 2026-12-06. Real-photo Identify accuracy and physical-device routing remain
-unverified. CORS is not configured; native Android does not need it.
+were checked on 2026-12-06. Wikimedia Commons was tested only with mocked HTTP; no live Commons
+retrieval was performed. Real-photo Identify accuracy and physical-device routing remain unverified.
+CORS is not configured; native Android does not need it.
 
 ## Identify contract
 
@@ -123,7 +124,11 @@ logs.
 ### `GET /api/v1/places/{provider_place_id}`
 
 Opaque URL-safe id, 3–2048 chars. Returns one normalized place plus area and attribution. Details
-coordinates are checked against Tagaytay.
+coordinates are checked against Tagaytay. The optional image prefers a safe Geoapify
+`wiki_and_media.image`; otherwise a bounded, cached Wikimedia Commons lookup may supply one image
+only after conservative title/description, Tagaytay/geographic, HTTPS-host, MIME, creator, and
+license checks. Commons timeouts and errors never fail Details. Text matching is not visual
+verification.
 
 ### Deferred nearby endpoint
 
@@ -141,8 +146,8 @@ api/
 │   ├── core/                      # settings, logging, errors
 │   ├── routers/                   # health, scope, places, identify, discover (deferred)
 │   ├── schemas/                   # app-owned contracts
-│   ├── services/                  # search, details, image validation, matching
-│   ├── integrations/              # geoapify.py, geoapify_routing.py, gemini.py
+│   ├── services/                  # search, details, image validation/relevance/cache, matching
+│   ├── integrations/              # geoapify.py, geoapify_routing.py, gemini.py, wikimedia.py
 │   ├── utils/geo.py
 │   └── content/                   # Tagaytay boundary + provenance
 └── tests/                         # offline pytest suite
@@ -154,7 +159,7 @@ api/
 cd api
 uv sync --locked
 uv run uvicorn api.main:app --reload       # http://127.0.0.1:8000
-uv run pytest                              # 326 offline tests
+uv run pytest                              # 388 offline tests
 curl http://127.0.0.1:8000/health
 curl 'http://127.0.0.1:8000/api/v1/places/search?name=Picnic%20Grove&limit=10'
 curl -F 'image=@/path/to/tagaytay-place.jpg' http://127.0.0.1:8000/api/v1/identify
@@ -185,6 +190,7 @@ Copy `.env.example` to `.env`; `.env` is git-ignored.
 |---|---|---|
 | `GEOAPIFY_PLACES_API_KEY` | yes | Places search and routing; startup requires it |
 | `GEOAPIFY_PLACE_DETAILS_API_KEY` | no | Falls back to the Places key |
+| `WIKIMEDIA_COMMONS_API` | no | HTTPS MediaWiki endpoint; defaults to Commons |
 | `AI_API_KEY` | for Identify | Gemini credential; missing key returns `ai_error` |
 | `AI_MODEL` | no | Default `gemini-3.5-flash-lite` |
 | `AI_TIMEOUT_SECONDS` | no | Default 30 seconds |
@@ -198,9 +204,12 @@ key belongs in the backend.
 
 ## Verification limitations
 
-- No live Gemini or Geoapify request is part of the default suite.
+- No live Gemini, Geoapify, or Wikimedia request is part of the default suite.
 - Search, Details, and Identify plumbing passed live smoke tests on 2026-12-01. One live Geoapify
   routing request was checked on 2026-12-06; no route was verified on a physical device.
+- The Commons fallback has no live-provider verification. Relevance is filename/description text
+  matching, not image recognition, so a rejected candidate may still be relevant and a passing
+  candidate may still be mislabelled.
 - Identify used a synthetic sign image; real-photo accuracy and the other three outcomes remain
   unverified.
 - Flutter and Android integration have not started.

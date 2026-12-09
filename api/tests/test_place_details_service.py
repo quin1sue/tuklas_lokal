@@ -11,7 +11,7 @@ import pytest
 from api.content.loader import load_boundary
 from api.core.errors import AppError
 from api.integrations.geoapify import ProviderPlaceDetail, ProviderPlaceImage
-from api.schemas.place import AppCategory
+from api.schemas.place import AppCategory, PlaceImage
 from api.services.place_details import get_place_detail
 
 OLIVAREZ_PLAZA = (14.1175347, 120.9619564)  # (latitude, longitude), inside
@@ -65,12 +65,36 @@ class RecordingClient:
         return self.detail
 
 
-def _get_detail(client: RecordingClient, *, place_id: str = "inside"):
+class FakeImageFallback:
+    def __init__(
+        self,
+        image: PlaceImage | None = None,
+        *,
+        error: Exception | None = None,
+    ) -> None:
+        self.image = image
+        self.error = error
+        self.calls: list[dict[str, Any]] = []
+
+    async def resolve(self, **kwargs: Any) -> PlaceImage | None:
+        self.calls.append(kwargs)
+        if self.error is not None:
+            raise self.error
+        return self.image
+
+
+def _get_detail(
+    client: RecordingClient,
+    *,
+    place_id: str = "inside",
+    image_fallback: FakeImageFallback | None = None,
+):
     return asyncio.run(
         get_place_detail(
             client=client,
             boundary=load_boundary(),
             provider_place_id=place_id,
+            image_fallback=image_fallback,
         )
     )
 
@@ -162,11 +186,14 @@ def test_optional_https_image_and_source_are_normalized() -> None:
 
     assert place.image is not None
     assert place.image.url == "https://upload.wikimedia.org/wikipedia/commons/place.jpg"
+    assert place.image.provider == "geoapify"
     assert place.image.attribution == (
-        "Wikimedia Commons: Category:Place · © OpenStreetMap contributors · "
-        "License: Open Database License"
+        "Wikimedia Commons: Category:Place · © OpenStreetMap contributors"
     )
     assert place.image.source_url == "https://www.openstreetmap.org/copyright"
+    # The provider's datasource license covers place data, not the photograph.
+    assert place.image.license_name is None
+    assert place.image.license_url is None
 
 
 @pytest.mark.parametrize(
@@ -211,3 +238,110 @@ def test_image_without_attribution_stays_optional_and_unfabricated() -> None:
     assert place.image is not None
     assert place.image.attribution is None
     assert place.image.source_url is None
+
+
+WIKIMEDIA_IMAGE = PlaceImage(
+    url="https://upload.wikimedia.org/wikipedia/commons/balay-dako.jpg",
+    provider="wikimedia_commons",
+    attribution="Jane Doe",
+    source_url="https://commons.wikimedia.org/wiki/File:Balay_Dako.jpg",
+    license_name="CC BY-SA 4.0",
+    license_url="https://creativecommons.org/licenses/by-sa/4.0/",
+)
+
+
+def test_geoapify_image_is_preferred_without_calling_wikimedia() -> None:
+    fallback = FakeImageFallback(WIKIMEDIA_IMAGE)
+    geoapify_image = ProviderPlaceImage(
+        url="https://example.test/geoapify.jpg"
+    )
+
+    place = _get_detail(
+        RecordingClient(_detail(image=geoapify_image)),
+        image_fallback=fallback,
+    )
+
+    assert place.image is not None
+    assert place.image.url == "https://example.test/geoapify.jpg"
+    assert place.image.provider == "geoapify"
+    assert fallback.calls == []
+
+
+def test_wikimedia_is_used_when_geoapify_has_no_image() -> None:
+    fallback = FakeImageFallback(WIKIMEDIA_IMAGE)
+
+    place = _get_detail(
+        RecordingClient(_detail(name="Balay Dako")),
+        image_fallback=fallback,
+    )
+
+    assert place.image == WIKIMEDIA_IMAGE
+    assert fallback.calls == [
+        {
+            "provider_place_id": "inside",
+            "place_name": "Balay Dako",
+            "latitude": OLIVAREZ_PLAZA[0],
+            "longitude": OLIVAREZ_PLAZA[1],
+        }
+    ]
+
+
+def test_wikimedia_is_used_when_geoapify_image_url_is_invalid() -> None:
+    fallback = FakeImageFallback(WIKIMEDIA_IMAGE)
+    unsafe_image = ProviderPlaceImage(url="http://example.test/place.jpg")
+
+    place = _get_detail(
+        RecordingClient(_detail(image=unsafe_image)),
+        image_fallback=fallback,
+    )
+
+    assert place.image == WIKIMEDIA_IMAGE
+    assert len(fallback.calls) == 1
+
+
+def test_no_image_when_both_providers_have_nothing_suitable() -> None:
+    fallback = FakeImageFallback(None)
+
+    place = _get_detail(
+        RecordingClient(_detail()),
+        image_fallback=fallback,
+    )
+
+    assert place.image is None
+    assert len(fallback.calls) == 1
+
+
+def test_wikimedia_failure_does_not_break_place_details() -> None:
+    fallback = FakeImageFallback(
+        error=AppError(
+            code="provider_timeout",
+            message="The image source took too long.",
+            status_code=504,
+        )
+    )
+
+    place = _get_detail(
+        RecordingClient(_detail(name="Balay Dako")),
+        image_fallback=fallback,
+    )
+
+    assert place.name == "Balay Dako"
+    assert place.image is None
+
+
+def test_wikimedia_rate_limit_does_not_break_place_details() -> None:
+    fallback = FakeImageFallback(
+        error=AppError(
+            code="quota_exceeded",
+            message="The image source has reached its request limit.",
+            status_code=429,
+        )
+    )
+
+    place = _get_detail(
+        RecordingClient(_detail(name="Balay Dako")),
+        image_fallback=fallback,
+    )
+
+    assert place.name == "Balay Dako"
+    assert place.image is None

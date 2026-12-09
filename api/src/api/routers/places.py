@@ -18,6 +18,7 @@ from api.schemas.place import AppCategory, PlaceDetailResponse, PlaceSearchRespo
 from api.services.place_details import get_place_detail
 from api.services.places import PLACE_ATTRIBUTION, search_places
 from api.services.scope import SUPPORTED_AREA_NAME
+from api.services.wikimedia_images import WikimediaImageResolver
 
 router = APIRouter(prefix="/api/v1/places", tags=["places"])
 
@@ -31,6 +32,16 @@ def get_places_client(request: Request) -> GeoapifyPlacesClient:
 
 PlacesClientDependency = Annotated[
     GeoapifyPlacesClient, Depends(get_places_client)
+]
+
+
+def get_wikimedia_image_resolver(request: Request) -> WikimediaImageResolver:
+    """Return the shared Commons fallback created at startup."""
+    return request.app.state.wikimedia_image_resolver
+
+
+WikimediaImageResolverDependency = Annotated[
+    WikimediaImageResolver, Depends(get_wikimedia_image_resolver)
 ]
 
 
@@ -197,11 +208,13 @@ async def place_details_endpoint(
     ],
     boundary: BoundaryDependency,
     client: PlacesClientDependency,
+    image_fallback: WikimediaImageResolverDependency,
 ) -> PlaceDetailResponse:
     place = await get_place_detail(
         client=client,
         boundary=boundary,
         provider_place_id=provider_place_id,
+        image_fallback=image_fallback,
     )
     return PlaceDetailResponse(
         place=place,

@@ -1,8 +1,9 @@
 # Feature Catalog — Frozen Submission
 
 **Status:** Frozen 2026-12-01, amended 2026-12-03 for map/list discovery, location/distance, and one
-optional provider image, and 2026-12-06 for walking/driving routes. Canonical scope is
-[`MVP.md`](MVP.md); the decisions are D-021, D-027, D-029, D-031, and D-032.
+optional provider image, 2026-12-06 for walking/driving routes, and 2026-12-09 for the conservative
+Commons image fallback. Canonical scope is [`MVP.md`](MVP.md); the decisions are D-021, D-027, D-029,
+D-031, D-032, and D-033.
 Provider: Geoapify Places/Place Details/Routing via FastAPI. AI: Gemini clues only. Area: Tagaytay
 City only.
 
@@ -61,12 +62,16 @@ City only.
 - **No Favorites/Compare backend.** Both are local-only. Favorites persist across app restarts; Compare selection is in-memory and resets when the app process ends.
 - **No AI-invented place facts.** AI supplies clues; Geoapify supplies displayed place fields.
 - **No confidence percentages.** Use outcome labels and deterministic match reasons.
-- **One optional provider image, no gallery.** Place Details exposes at most one image from
-  Geoapify's documented `wiki_and_media.image` metadata. The backend validates HTTPS, keeps
-  source/attribution fields, and omits unsafe or absent metadata without failing Details. Flutter
-  uses `Image.network` with a neutral missing placeholder, a loading state, and a failed-download
-  fallback; Compare reuses the cached Details image. No stock, generated, scraped, or user images are
-  used, and coverage is sparse and not guaranteed.
+- **One optional provider image, no gallery.** Place Details exposes at most one image. A safe,
+  relevant Geoapify `wiki_and_media.image` is preferred; otherwise the backend may use a
+  conservatively text-matched Wikimedia Commons file (HTTPS image and Commons page, supported MIME,
+  creator, and license required). The backend normalizes provider, attribution, source, license
+  name, and license URL, caches selections in memory, and returns no image on absence, rejection,
+  timeout, rate limit, or malformed metadata. Flutter uses `Image.network` with a neutral missing
+  placeholder, loading state, failed-download fallback, and visible attribution/license/source;
+  Compare reuses the cached Details image. Text matching is not visual verification, so a Commons
+  image is not claimed to be photographically confirmed. No stock, generated, scraped, or user
+  images are used, and coverage remains sparse and not guaranteed.
 - **No accounts/database/cloud sync.**
 
 ## Deferred / post-MVP
@@ -78,8 +83,9 @@ City only.
 - Interests, personalized recommendations, curated Featured/Hidden Gems.
 - Native sharing, onboarding extras, collections, visited/recent history.
 - Ratings, rating counts, price level, reviews, user photos, image galleries, multiple images, and
-  additional image providers.
+  image providers beyond Geoapify's optional metadata and the D-033 Commons fallback.
 - Favorites/Compare backends, authentication, database, cloud persistence.
-- Pagination, caching, rate-limiting infrastructure.
+- Pagination and rate-limiting infrastructure. The only cache is the bounded in-memory Commons
+  image-selection cache required by D-033.
 - AI chat, multi-agent workflows, fine-tuning, complex ranking.
 - Additional cities, iOS/web polish, offline maps/search.

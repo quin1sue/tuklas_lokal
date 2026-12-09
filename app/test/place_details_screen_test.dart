@@ -53,8 +53,11 @@ const _imageBody = '''
     "description": "A hillside park with views of Taal Lake.",
     "image": {
       "url": "https://upload.wikimedia.org/wikipedia/commons/picnic-grove.jpg",
-      "attribution": "Wikimedia Commons: Category:Picnic Grove · © OpenStreetMap contributors",
-      "source_url": "https://www.openstreetmap.org/copyright"
+      "provider": "wikimedia_commons",
+      "attribution": "Jane Doe",
+      "source_url": "https://commons.wikimedia.org/wiki/File:Picnic_Grove.jpg",
+      "license_name": "CC BY-SA 4.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/4.0/"
     }
   },
   "area": "Tagaytay City",
@@ -209,12 +212,19 @@ void main() {
     expect(find.byKey(PlacePhoto.placeholderKey), findsNothing);
     expect(find.byKey(PlacePhoto.attributionKey), findsOneWidget);
     expect(
-      find.textContaining('Wikimedia Commons: Category:Picnic Grove'),
+      find.text('Image source: Wikimedia Commons · Jane Doe'),
+      findsOneWidget,
+    );
+    expect(find.byKey(PlacePhoto.licenseKey), findsOneWidget);
+    expect(find.text('License: CC BY-SA 4.0'), findsOneWidget);
+    expect(find.byKey(PlacePhoto.licenseUrlKey), findsOneWidget);
+    expect(
+      find.textContaining('https://creativecommons.org/licenses/by-sa/4.0/'),
       findsOneWidget,
     );
     expect(find.byKey(PlacePhoto.sourceKey), findsOneWidget);
     expect(
-      find.textContaining('https://www.openstreetmap.org/copyright'),
+      find.textContaining('https://commons.wikimedia.org/wiki/File:Picnic_Grove.jpg'),
       findsOneWidget,
     );
   });

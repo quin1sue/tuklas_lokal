@@ -27,8 +27,11 @@ Map<String, dynamic> _fullPlace() {
     'description': 'A hillside park with views of Taal Lake.',
     'image': <String, Object?>{
       'url': 'https://upload.wikimedia.org/wikipedia/commons/picnic-grove.jpg',
-      'attribution': 'Wikimedia Commons: Category:Picnic Grove · © OpenStreetMap contributors',
-      'source_url': 'https://www.openstreetmap.org/copyright',
+      'provider': 'wikimedia_commons',
+      'attribution': 'Jane Doe',
+      'source_url': 'https://commons.wikimedia.org/wiki/File:Picnic_Grove.jpg',
+      'license_name': 'CC BY-SA 4.0',
+      'license_url': 'https://creativecommons.org/licenses/by-sa/4.0/',
     },
   };
 }
@@ -60,11 +63,17 @@ void main() {
       place.image?.url,
       'https://upload.wikimedia.org/wikipedia/commons/picnic-grove.jpg',
     );
+    expect(place.image?.provider, PlaceImageProvider.wikimediaCommons);
+    expect(place.image?.attribution, 'Jane Doe');
     expect(
-      place.image?.attribution,
-      'Wikimedia Commons: Category:Picnic Grove · © OpenStreetMap contributors',
+      place.image?.sourceUrl,
+      'https://commons.wikimedia.org/wiki/File:Picnic_Grove.jpg',
     );
-    expect(place.image?.sourceUrl, 'https://www.openstreetmap.org/copyright');
+    expect(place.image?.licenseName, 'CC BY-SA 4.0');
+    expect(
+      place.image?.licenseUrl,
+      'https://creativecommons.org/licenses/by-sa/4.0/',
+    );
   });
 
   test('keeps missing optional fields null instead of failing', () {
@@ -128,6 +137,17 @@ void main() {
     expect(response.place.image, isNull);
   });
 
+  test('tolerates an unknown future image provider', () {
+    final place = _fullPlace();
+    (place['image']! as Map<String, Object?>)['provider'] = 'future_provider';
+
+    final response = PlaceDetailResponse.fromJson(_responseWith(place));
+
+    expect(response.place.image, isNotNull);
+    expect(response.place.image?.provider, isNull);
+    expect(response.place.image?.attribution, 'Jane Doe');
+  });
+
   test(
     'keeps HTTPS image metadata and ignores unsafe optional source URLs',
     () {
@@ -136,6 +156,8 @@ void main() {
           'url': '  https://example.test/place.jpg  ',
           'attribution': '  Source credit  ',
           'source_url': 'http://example.test/source',
+          'license_name': '  ',
+          'license_url': 'javascript:alert(1)',
         };
 
       final response = PlaceDetailResponse.fromJson(_responseWith(place));
@@ -143,6 +165,8 @@ void main() {
       expect(response.place.image?.url, 'https://example.test/place.jpg');
       expect(response.place.image?.attribution, 'Source credit');
       expect(response.place.image?.sourceUrl, isNull);
+      expect(response.place.image?.licenseName, isNull);
+      expect(response.place.image?.licenseUrl, isNull);
     },
   );
 

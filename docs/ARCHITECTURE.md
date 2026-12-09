@@ -1,7 +1,7 @@
 # Architecture
 
 **Status:** Frozen submission architecture, 2026-12-01; map, location, image, and routing amendments
-2026-12-03/06 (D-027, D-029, D-031, D-032). Product scope is in
+2026-12-03/09 (D-027, D-029, D-031, D-032, D-033). Product scope is in
 [`PRD.md`](PRD.md) and [`MVP.md`](MVP.md). Provider limits and verified details are in
 [`TECH_STACK.md`](TECH_STACK.md); this file explains responsibilities and data flow.
 
@@ -17,15 +17,17 @@
 
 ```
 Flutter (Android) → FastAPI backend (local)
-                      ├── Gemini API       (image clue extraction only)
-                      └── Geoapify API     (Places, Place Details, and Routing)
+                      ├── Gemini API            (image clue extraction only)
+                      ├── Geoapify API          (Places, Place Details, and Routing)
+                      └── Wikimedia Commons API (optional, conservative image fallback)
 Flutter (Android) → Geoapify raster map tiles (separate public map key)
-Flutter (Android) → provider-supplied HTTPS image URL (no provider credential)
+Flutter (Android) → normalized HTTPS image URL (no provider credential)
 ```
 
-Flutter never calls Geoapify Places/Geocoding/Routing or Gemini directly. It may fetch raster map
-tiles from Geoapify with the separate public map key, and may load a single image from the HTTPS URL
-that the backend normalized from Place Details. No provider credential is added to image requests.
+Flutter never calls Geoapify Places/Geocoding/Routing, Gemini, or Wikimedia Commons directly. It may
+fetch raster map tiles from Geoapify with the separate public map key, and may load a single image
+from the HTTPS URL that the backend normalized from Geoapify or Commons. No provider credential is
+added to image requests.
 There is no geocoding call or backend database. Favorites and Compare are device-local.
 
 ## Responsibilities
@@ -91,8 +93,8 @@ Existing package: `api/src/api/`.
 |---|---|---|
 | `routers/` | HTTP paths, params, status codes, dependency wiring | Provider URLs, business rules |
 | `schemas/` | Pydantic request/response contracts and validation | I/O |
-| `services/` | Scope, normalization, search/details/routing, image validation, AI matching | Auth headers, provider URL formats |
-| `integrations/` | Geoapify and Gemini clients, timeouts, provider parsing | Product policy such as scope |
+| `services/` | Scope, normalization, search/details/routing, image validation/relevance/cache, AI matching | Auth headers, provider URL formats |
+| `integrations/` | Geoapify, Gemini, and Wikimedia clients, timeouts, provider parsing | Product policy such as scope or image relevance |
 | `core/` | Settings, logging, error envelope | Routers |
 | `content/` | Boundary GeoJSON and provenance | Secrets |
 
@@ -161,17 +163,20 @@ app. UI wording is "within our supported Tagaytay area", not a legal-boundary cl
 4. Provider `400`/`404`/empty features → `no_results`; other failures map to the shared error codes.
 5. Service checks provider `lat`/`lon` against Tagaytay.
 6. Service returns normalized fields: name, category, address, coordinates, website, opening-hours
-   text, description, and an optional single image. The image uses the documented
-   `wiki_and_media.image` metadata from the same Details response; no extra provider request is made.
-   The service accepts only an absolute HTTPS image/source URL without credentials and preserves the
-   supplied Wikimedia Commons reference, datasource attribution, and license. Unsafe or malformed
-   optional image metadata is omitted without failing the place.
+   text, description, and an optional single image. A safe `wiki_and_media.image` from the same
+   Details response is preferred. If it is absent or unsafe, the service may query Wikimedia Commons
+   through a bounded, cached fallback. Commons candidates require file-title place identity,
+   Tagaytay or nearby geographic context, an `upload.wikimedia.org` HTTPS image, a
+   `commons.wikimedia.org` file page, a supported MIME type, a creator, and an image-specific HTTPS
+   license. The normalized image carries provider, attribution, source, license name, and license
+   URL. The OSM datasource license is not reused as a photo license. Rejected, unsafe, timed-out, or
+   malformed optional image metadata is omitted without failing the place.
 7. Flutter keeps the Search result id as the route identity. The Details response may contain a
    different opaque provider id for the same listing (observed live), so the client preserves both
    values and does not assume equality.
 8. Flutter renders the optional image with its built-in network image cache, a neutral missing
-   placeholder, a loading state, and a failure fallback. Compare reuses the cached Details image; it
-   never starts a separate image API request.
+   placeholder, a loading state, a failure fallback, and visible attribution/license/source. Compare
+   reuses the cached Details image; it never starts a separate image API request.
 
 ## Route flow (implemented)
 

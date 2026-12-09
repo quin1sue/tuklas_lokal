@@ -37,7 +37,8 @@ onboarding extras, or extra tabs. Do not add a Favorites/Compare backend.
   tiles and backend-provided coordinates with `flutter_map`; Place Details embeds the same widget. Map tiles use the separate
   public `GEOAPIFY_MAP_API_KEY` and show Geoapify/OpenStreetMap attribution.
 - Place Details and Compare show at most one optional backend-supplied image through `PlacePhoto`.
-  Flutter uses the built-in network image cache; no image package or second provider was added.
+  Flutter uses the built-in network image cache; no image package or client-side image provider was
+  added. The backend may supply either Geoapify or a D-033 Commons image.
   Missing, loading, and failed images have explicit neutrals, and source attribution remains visible.
 - Identify uses `image_picker` through `PlaceImagePicker`/`DevicePlaceImagePicker`, which delegates
   to the Android system camera and photo picker. No `CAMERA` or storage permission is declared.
@@ -109,10 +110,11 @@ separate key from the backend Places key and must never be logged.
   labels; denial must not block name/category search. It is not sent to
   search, does not order results, and is never requested on launch.
 - Details: render optional fields only when non-null; show "Not available" for important missing
-  values; never fabricate open/closed status. Show at most one provider image near the top when the
-  backend supplies a safe HTTPS URL, with visible source attribution, a neutral missing state, a
-  loading state, and a failure fallback. Never substitute a stock/generated image or request another
-  image source. Show a compact map only for provider coordinates that pass the client-side
+  values; never fabricate open/closed status. Show at most one backend-supplied image near the top
+  when it has a safe HTTPS URL, with visible source, attribution, and license metadata, a neutral
+  missing state, a loading state, and a failure fallback. The backend may supply a conservatively
+  matched Commons image under D-033. Never substitute a stock/generated image or call Commons/any
+  image provider directly. Show a compact map only for provider coordinates that pass the client-side
   finite/WGS84 guard. Show a straight-line distance row labelled as straight-line, distinct from a
   route distance. Add a route action that asks for Walking or Driving only after the user taps it;
   never request location or a route on Details load.

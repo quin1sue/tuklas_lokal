@@ -43,7 +43,9 @@ class Settings(BaseSettings):
     geoapify_geocoding_api_key: SecretStr | None = None
     geoapify_place_details_api_key: SecretStr | None = None
     ai_api_key: SecretStr | None = None
-
+    # Credential-free MediaWiki Action API endpoint for the conservative image fallback. The
+    # integration rejects a non-HTTPS URL or one containing credentials.
+    wikimedia_commons_api: str = "https://commons.wikimedia.org/w/api.php"
     # Gemini image-clue extraction. The model is configurable so it can be changed without touching
     # code; the default is the low-cost, image-capable Flash-Lite model verified on 2026-12-01.
     ai_model: str = "gemini-3.5-flash-lite"

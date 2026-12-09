@@ -59,7 +59,7 @@ cd api
 uv sync --locked
 cp .env.example .env                 # fill keys locally; never commit
 uv run uvicorn api.main:app --reload # http://127.0.0.1:8000
-uv run pytest                        # 326 offline tests
+uv run pytest                        # 388 offline tests
 curl http://127.0.0.1:8000/health
 curl 'http://127.0.0.1:8000/api/v1/places/search?name=Picnic%20Grove&limit=10'
 ```
@@ -68,7 +68,8 @@ curl 'http://127.0.0.1:8000/api/v1/places/search?name=Picnic%20Grove&limit=10'
 `GEOAPIFY_PLACE_DETAILS_API_KEY` is optional and falls back to the Places key.
 `GEOAPIFY_GEOCODING_API_KEY` is unused. `AI_API_KEY` is required for
 Identify; without it the endpoint returns `ai_error` while the rest of the backend still starts.
-`AI_MODEL` defaults to `gemini-3.5-flash-lite`.
+`WIKIMEDIA_COMMONS_API` is credential-free and defaults to the Commons Action API. `AI_MODEL`
+defaults to `gemini-3.5-flash-lite`.
 
 No linter/type checker is configured; `pyproject.toml` configures pytest only. Formatting is manual.
 
@@ -195,6 +196,7 @@ Backend template: `api/.env.example`.
 | `GEOAPIFY_PLACES_API_KEY` | **Required** for search and routing at startup |
 | `GEOAPIFY_PLACE_DETAILS_API_KEY` | Optional; falls back to Places key |
 | `GEOAPIFY_GEOCODING_API_KEY` | Unused/deferred |
+| `WIKIMEDIA_COMMONS_API` | Optional HTTPS Commons endpoint; credential-free |
 | `AI_API_KEY` | Gemini credential; required for Identify |
 | `AI_MODEL` | Gemini model; default `gemini-3.5-flash-lite` |
 | `AI_TIMEOUT_SECONDS` | Gemini request budget; default 30 |

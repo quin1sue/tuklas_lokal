@@ -13,8 +13,9 @@ no accounts, public hosting, or backend database.
 **Submission scope was frozen on 2026-12-01 for a deadline of approximately two days, then amended
 on 2026-12-03 to add map/list discovery, the Details map, opt-in foreground location with
 straight-line distance labels, and one optional provider image, and on 2026-12-06 to add one
-explicit walking/driving route to a selected Tagaytay place.** The canonical scope is
-[`docs/MVP.md`](docs/MVP.md); the decisions are D-021, D-027, D-029, D-031, and D-032 in
+explicit walking/driving route to a selected Tagaytay place; on 2026-12-09 the image source was
+widened to a conservative Wikimedia Commons fallback with a bounded cache.** The canonical scope is
+[`docs/MVP.md`](docs/MVP.md); the decisions are D-021, D-027, D-029, D-031, D-032, and D-033 in
 [`docs/DECISIONS.md`](docs/DECISIONS.md). Do not expand it further without explicit approval.
 
 ## Frozen submission scope
@@ -44,9 +45,11 @@ Deferred/out of scope for submission:
 - Interests, personalized recommendations, curated Featured/Hidden Gems.
 - Favorites/Compare backends.
 - Authentication, accounts, database, cloud sync.
-- Pagination, caching, rate-limiting infrastructure.
+- Pagination and rate-limiting infrastructure. The only cache is the bounded in-memory Commons
+  image-selection cache required by D-033.
 - Reviews, ratings, price levels, user photos, image galleries, and multiple images. A single
-  optional provider image is allowed under D-031.
+  optional provider image is allowed under D-031, with the conservative Commons fallback under
+  D-033.
 - AI chat, multi-agent workflows, fine-tuning, complex ranking.
 - Architecture refactors or dependency additions without a current need and approval.
 
@@ -80,7 +83,7 @@ Do not edit `api/` without reading `api/AGENTS.md`; do not edit `app/` without r
   supplied through `--dart-define=GEOAPIFY_MAP_API_KEY`; it is extractable by design and must never be
   the backend Places key. Never fabricate realistic-looking keys.
 - **Map data comes from Geoapify raster tiles; place and route data still come from FastAPI.**
-  Flutter never calls Geoapify Places/Geocoding/Routing or Gemini directly.
+  Flutter never calls Geoapify Places/Geocoding/Routing, Gemini, or Wikimedia Commons directly.
 - **Device location is opt-in, foreground-only, and memory-only.** Never request background
   location, track a stream, or log/persist coordinates. The only backend transmission is the origin
   of an explicitly requested walking/driving route; it is not logged or persisted. Straight-line
@@ -131,7 +134,8 @@ Never implement several unrelated features in one task.
 ## Documentation maintenance
 
 - Keep PRD, MVP, roadmap, architecture, setup, stack, feature catalog, README, and AGENTS consistent
-  with D-021 and the map, location, image, and routing amendments in D-027, D-029, D-031, and D-032.
+  with D-021 and the map, location, image, and routing amendments in D-027, D-029, D-031, D-032,
+  and D-033.
 - Record architectural/product decisions in [`docs/DECISIONS.md`](docs/DECISIONS.md); mark superseded
   entries instead of deleting history.
 - Undecided items are `Pending`, not implied approval.

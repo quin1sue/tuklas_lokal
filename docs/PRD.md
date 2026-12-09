@@ -82,11 +82,12 @@ Not targeted: business owners, administrators, public reviewers, or multi-city u
 - Geocoding, address search, manual location search, and radius controls.
 - Interest preferences, personalized recommendations, and curated Featured/Hidden Gems.
 - Reviews, comments, user-generated photos, image galleries, multiple provider images, ratings, and
-  price level. One optional provider image is in scope (D-031).
+  price level. One optional image is in scope (D-031/D-033).
 - Authentication, accounts, profiles, cloud sync, backend persistence, and cross-device sync.
 - Favorites or Compare backend endpoints.
 - Pagination, caching, rate-limiting infrastructure, AI chat, multi-agent workflows, fine-tuning,
-  and complex ranking or recommendation algorithms.
+  and complex ranking or recommendation algorithms. The only cache is the bounded in-memory Commons
+  image-selection cache in D-033.
 - Unnecessary architecture refactoring or deletion of stable deferred code.
 
 ## 5. User workflows and requirements
@@ -160,10 +161,11 @@ Requirements:
   description only when the backend supplies them.
 - Treat missing optional fields as "Not available"; never fabricate or zero-fill.
 - Do not derive open/closed status from opening-hours text.
-- Display at most one optional provider image near the top when the backend supplies a safe HTTPS
-  URL from Geoapify's documented place media metadata. Show a neutral placeholder when it is absent,
-  a loading state during download, and a fallback if loading fails. Keep source/attribution visible.
-  Never substitute a stock image, a generated image, an arbitrary web search result, or a gallery.
+- Display at most one optional image near the top when the backend supplies a safe HTTPS URL. The
+  backend prefers Geoapify's documented place media metadata, then may use a conservatively matched
+  Commons file under D-033. Show a neutral placeholder when absent, a loading state during download,
+  and a fallback if loading fails. Keep source, attribution, and license visible. Never substitute a
+  stock image, generated image, arbitrary web search result, or gallery.
 - Display provider attribution supplied by the backend.
 - Show a compact map centered on the place's provider coordinates, with a marker and map attribution.
   Show a straight-line distance row based on the shared current location when available; otherwise
@@ -209,14 +211,15 @@ Requirements:
 Flutter (Android) → FastAPI backend → Geoapify Places (search/details)
                                      → Geoapify Routing (walking/driving)
                                      → Gemini (image clues)
+                                     → Wikimedia Commons (conservative image fallback)
 Flutter (Android) → Geoapify raster map tiles (separate public map key)
 ```
 
 - **Flutter** owns UI, navigation, camera/gallery, permissions, map rendering, upload, local
   Favorites, local Compare, API calls to our backend, and loading/error/empty states.
 - **FastAPI** owns validation, upload limits, Gemini orchestration, clue validation, Geoapify
-  Places/Routing integration, Tagaytay enforcement, candidate matching/ranking, route normalization,
-  and provider errors.
+  Places/Routing integration, Commons image retrieval/relevance, Tagaytay enforcement, candidate
+  matching/ranking, route normalization, and provider errors.
 - **Geoapify** supplies place records for search, details, and identification candidates, plus
   raster map tiles rendered directly in Flutter.
 - **Gemini** analyzes the submitted image and returns clues only.
@@ -260,7 +263,9 @@ Nearby radius/distance code remains in the repository but is outside the submiss
 Geoapify data is OpenStreetMap-based. Current Places/Place Details documentation supplies name,
 address, coordinates, categories, and some optional fields such as website, opening-hours text, and
 description. It also documents an optional `wiki_and_media` object, including a single `image` URL
-when the source data has one. It does **not** document ratings, review counts, reviews, price level,
+when the source data has one. D-033 adds a backend-only Commons fallback when that image is absent
+or unsafe; it requires creator and image-specific license metadata and uses text/location matching,
+not visual verification. Geoapify does **not** document ratings, review counts, reviews, price level,
 or an image gallery. Those fields are out of scope and must not be invented or approximated.
 
 Opening hours are provider text; the app must not parse them into a guaranteed open/closed status.
@@ -369,6 +374,7 @@ The precise checklist is in [`MVP.md`](MVP.md).
   Geoapify Routing request was checked on 2026-12-06; a physical-device route flow remains
   **Unverified**.
 - Place images: **Implemented and tested offline** from the documented
-  `wiki_and_media.image` field in Place Details. The provider included no such image in the sampled
-  Tagaytay places, so real Tagaytay image availability and rendering remain **Unverified**; a live
-  global Details response did contain an image URL. No extra provider request or scraper is used.
+  `wiki_and_media.image` field in Place Details, with a conservative Commons fallback (D-033). The
+  provider included no such image in the sampled Tagaytay places, and no live Commons lookup was
+  performed, so real Tagaytay image availability and rendering remain **Unverified**. Text matching
+  is not visual verification. No scraper or client-side provider request is used.

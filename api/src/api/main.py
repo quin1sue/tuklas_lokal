@@ -24,7 +24,9 @@ from api.integrations.geoapify import (
     create_places_http_client,
 )
 from api.integrations.geoapify_routing import GeoapifyRoutingClient
+from api.integrations.wikimedia import WikimediaCommonsClient
 from api.routers import discover, health, identify, places, routing, scope
+from api.services.wikimedia_images import WikimediaImageResolver
 
 logger = logging.getLogger(__name__)
 
@@ -69,6 +71,14 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # credential instead of introducing another secret; the key stays backend-only.
     app.state.routing_client = GeoapifyRoutingClient(
         http_client, places_key.get_secret_value()
+    )
+    # Wikimedia Commons is a credential-free, conservative image fallback. It shares the process
+    # HTTP client and is resolved only after Geoapify supplies no safe image.
+    app.state.wikimedia_client = WikimediaCommonsClient(
+        settings.wikimedia_commons_api, http_client
+    )
+    app.state.wikimedia_image_resolver = WikimediaImageResolver(
+        app.state.wikimedia_client
     )
 
     ai_key = settings.ai_api_key

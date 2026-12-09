@@ -9,6 +9,7 @@ from another provider API. The provider has no filter on this endpoint, so the l
 test is the only thing enforcing the product boundary.
 """
 
+import logging
 from typing import Protocol
 from urllib.parse import urlsplit
 
@@ -18,6 +19,8 @@ from api.integrations.geoapify import ProviderPlaceDetail, ProviderPlaceImage
 from api.schemas.place import PlaceDetail, PlaceImage
 from api.services.categories import app_category_for
 from api.services.scope import ensure_in_scope
+
+logger = logging.getLogger(__name__)
 
 PLACE_NOT_FOUND_MESSAGE = "That place is not available."
 MAX_IMAGE_URL_LENGTH = 2048
@@ -51,14 +54,12 @@ def _https_url(value: str | None) -> str | None:
 
 
 def _image_attribution(image: ProviderPlaceImage) -> str | None:
-    """Combine only source fields the provider supplied; never invent a license or author."""
+    """Keep provider attribution without mislabelling the OSM data license as a photo license."""
     parts: list[str] = []
     if image.source_reference:
         parts.append(f"Wikimedia Commons: {image.source_reference.strip()}")
     if image.attribution:
         parts.append(image.attribution.strip())
-    if image.license:
-        parts.append(f"License: {image.license.strip()}")
     if not parts:
         return None
     combined = " · ".join(parts)
@@ -73,6 +74,7 @@ def _normalize_image(image: ProviderPlaceImage | None) -> PlaceImage | None:
         return None
     return PlaceImage(
         url=image_url,
+        provider="geoapify",
         attribution=_image_attribution(image),
         source_url=_https_url(image.source_url),
     )
@@ -86,11 +88,25 @@ class PlaceDetailsClient(Protocol):
     ) -> ProviderPlaceDetail | None: ...
 
 
+class PlaceImageFallback(Protocol):
+    """Optional secondary image provider, kept outside the primary Details failure path."""
+
+    async def resolve(
+        self,
+        *,
+        provider_place_id: str,
+        place_name: str | None,
+        latitude: float,
+        longitude: float,
+    ) -> PlaceImage | None: ...
+
+
 async def get_place_detail(
     *,
     client: PlaceDetailsClient,
     boundary: Boundary,
     provider_place_id: str,
+    image_fallback: PlaceImageFallback | None = None,
 ) -> PlaceDetail:
     """Return one normalized place, or raise an app error.
 
@@ -110,6 +126,21 @@ async def get_place_detail(
         boundary, latitude=detail.latitude, longitude=detail.longitude
     )
 
+    image = _normalize_image(detail.image)
+    if image is None and image_fallback is not None:
+        try:
+            image = await image_fallback.resolve(
+                provider_place_id=detail.provider_place_id,
+                place_name=detail.name,
+                latitude=detail.latitude,
+                longitude=detail.longitude,
+            )
+        except Exception as exc:  # The fallback must never fail a valid Details response.
+            logger.warning(
+                "Wikimedia image fallback failed type=%s", type(exc).__name__
+            )
+            image = None
+
     return PlaceDetail(
         provider_place_id=detail.provider_place_id,
         name=detail.name or detail.address or "Unnamed place",
@@ -120,5 +151,5 @@ async def get_place_detail(
         website=detail.website,
         opening_hours=detail.opening_hours,
         description=detail.description,
-        image=_normalize_image(detail.image),
+        image=image,
     )
