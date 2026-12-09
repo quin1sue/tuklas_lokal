@@ -1,12 +1,3 @@
-"""Application entry point for the Tuklas Lokal FastAPI backend.
-
-Run locally with::
-
-    uv run uvicorn api.main:app --reload
-
-or ``uv run fastapi dev src/api/main.py``. Read ``api/AGENTS.md`` before extending this module.
-"""
-
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager

@@ -4,9 +4,6 @@ Local backend for the frozen submission. It validates requests, enforces the Tag
 calls Geoapify for place and walking/driving route data, and calls Gemini for image clue extraction.
 Flutter consumes only app-owned schemas.
 
-Read [`AGENTS.md`](AGENTS.md) before changing this directory. Product scope is in
-[`../docs/MVP.md`](../docs/MVP.md); architecture is in [`../docs/ARCHITECTURE.md`](../docs/ARCHITECTURE.md).
-
 ## Status (offline suite plus live backend smoke, updated 2026-12-06)
 
 | Endpoint | Status | Notes |

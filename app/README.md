@@ -3,7 +3,6 @@
 Android-first Flutter client for the frozen two-day submission. Project scope and architecture live
 at the repository root.
 
-- Client rules: [`AGENTS.md`](AGENTS.md)
 - Frozen MVP: [`../docs/MVP.md`](../docs/MVP.md)
 - Architecture: [`../docs/ARCHITECTURE.md`](../docs/ARCHITECTURE.md)
 - Setup and Android networking: [`../docs/PROJECT_SETUP.md`](../docs/PROJECT_SETUP.md)

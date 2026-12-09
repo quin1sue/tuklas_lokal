@@ -107,6 +107,4 @@ stored. No database or authentication exists.
   D-032 walking/driving routes, D-033 Commons image fallback)
 - [`api/README.md`](api/README.md), [`app/README.md`](app/README.md) — subproject details
 
-Read [`AGENTS.md`](AGENTS.md), then [`api/AGENTS.md`](api/AGENTS.md) or
-[`app/AGENTS.md`](app/AGENTS.md) before changing code. Keep work vertical and within the frozen
-scope.
+

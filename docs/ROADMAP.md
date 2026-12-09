@@ -11,7 +11,7 @@ new feature while a mandatory flow is incomplete. Do not schedule deferred featu
 ## 1. Documentation and scope freeze — in progress / mostly done
 
 - Freeze the submission MVP across PRD, MVP, architecture, decisions, setup, stack, README, feature
-  catalog, AI scanner, and AGENTS files.
+  catalog and AI scanner files.
 - Preserve stable completed code and historical decisions.
 - Mark nearby discovery as implemented-but-deferred, not as a submission feature.
 - Record AI identification as mandatory and the next backend priority.

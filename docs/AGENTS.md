@@ -17,8 +17,6 @@ When editing project docs:
   a synthetic-image Identify smoke, and one routing provider check have been observed on the dates
   recorded in `PROJECT_SETUP.md`; real-photo accuracy and physical-device routing remain outstanding.
 - Do not claim live provider/AI calls, Android builds, or device tests unless actually run.
-- Keep root, backend, and Flutter `AGENTS.md` consistent with PRD/MVP/architecture; link rather than
-  restating long passages.
 - Preserve historical decisions; mark superseded entries instead of deleting them.
 - Record architectural/product consequences in `DECISIONS.md`.
 - Mark undecided provider/model facts `Pending`; never invent endpoints, model IDs, quotas, prices,
