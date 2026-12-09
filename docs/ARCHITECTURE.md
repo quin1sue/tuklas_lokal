@@ -166,9 +166,9 @@ app. UI wording is "within our supported Tagaytay area", not a legal-boundary cl
    text, description, and an optional single image. A safe `wiki_and_media.image` from the same
    Details response is preferred. If it is absent or unsafe, the service may query Wikimedia Commons
    through a bounded, cached fallback. Commons candidates require file-title place identity,
-   Tagaytay or nearby geographic context, an `upload.wikimedia.org` HTTPS image, a
-   `commons.wikimedia.org` file page, a supported MIME type, a creator, and an image-specific HTTPS
-   license. The normalized image carries provider, attribution, source, license name, and license
+   Tagaytay or nearby geographic context, an HTTPS image on the exact `upload.wikimedia.org` or
+   `thumb.wikimedia.org` host (thumbnail preferred), a `commons.wikimedia.org` file page, a supported
+   MIME type, a creator, and an image-specific HTTPS license. The normalized image carries provider, attribution, source, license name, and license
    URL. The OSM datasource license is not reused as a photo license. Rejected, unsafe, timed-out, or
    malformed optional image metadata is omitted without failing the place.
 7. Flutter keeps the Search result id as the route identity. The Details response may contain a

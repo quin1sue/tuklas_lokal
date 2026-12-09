@@ -21,7 +21,22 @@ PLACE_LATITUDE = 14.1175
 PLACE_LONGITUDE = 120.9620
 TAGAYTAY_TITLE = "File:Balay Dako, Tagaytay.jpg"
 THUMB_URL = (
-    "https://upload.wikimedia.org/wikipedia/commons/thumb/"
+    "https://thumb.wikimedia.org/wikipedia/commons/thumb/"
+    "balay-dako.jpg/800px-balay-dako.jpg"
+)
+ORIGINAL_URL = (
+    "https://upload.wikimedia.org/wikipedia/commons/balay-dako.jpg"
+)
+HTTP_THUMB_URL = (
+    "http://thumb.wikimedia.org/wikipedia/commons/thumb/"
+    "balay-dako.jpg/800px-balay-dako.jpg"
+)
+LOOKALIKE_THUMB_URL = (
+    "https://thumb.wikimedia.org.evil.test/wikipedia/commons/thumb/"
+    "balay-dako.jpg/800px-balay-dako.jpg"
+)
+CREDENTIAL_THUMB_URL = (
+    "https://user:secret@thumb.wikimedia.org/wikipedia/commons/thumb/"
     "balay-dako.jpg/800px-balay-dako.jpg"
 )
 FILE_PAGE_URL = (
@@ -38,9 +53,7 @@ def _candidate(
     license_name: str | None = "CC BY-SA 4.0",
     license_url: str | None = LICENSE_URL,
     file_page_url: str | None = FILE_PAGE_URL,
-    original_url: str | None = (
-        "https://upload.wikimedia.org/wikipedia/commons/balay-dako.jpg"
-    ),
+    original_url: str | None = ORIGINAL_URL,
     thumbnail_url: str | None = THUMB_URL,
     mime_type: str | None = "image/jpeg",
     latitude: float | None = None,
@@ -193,10 +206,14 @@ def test_unsupported_or_missing_mime_type_is_rejected(
     "url",
     [
         "http://upload.wikimedia.org/wikipedia/commons/balay-dako.jpg",
+        HTTP_THUMB_URL,
         "https://example.test/balay-dako.jpg",
         "https://upload.wikimedia.org.evil.test/balay-dako.jpg",
+        LOOKALIKE_THUMB_URL,
         "https://user:secret@upload.wikimedia.org/wikipedia/commons/balay-dako.jpg",
+        CREDENTIAL_THUMB_URL,
         "https://upload.wikimedia.org/",
+        "https://thumb.wikimedia.org/",
         "not-a-url",
     ],
 )
@@ -311,6 +328,12 @@ async def _resolve(resolver: WikimediaImageResolver):
     )
 
 
+def _resolved_url(candidate: WikimediaImageCandidate) -> str | None:
+    resolver = WikimediaImageResolver(FakeClient(candidates=(candidate,)))
+    image = asyncio.run(_resolve(resolver))
+    return image.url if image is not None else None
+
+
 def test_resolver_uses_exact_name_plus_tagaytay_query_and_returns_normalized_image() -> None:
     client = FakeClient()
     resolver = WikimediaImageResolver(client)
@@ -328,6 +351,37 @@ def test_resolver_uses_exact_name_plus_tagaytay_query_and_returns_normalized_ima
     assert image.source_url == FILE_PAGE_URL
     assert image.license_name == "CC BY-SA 4.0"
     assert image.license_url == LICENSE_URL
+
+
+def test_thumbnail_url_is_preferred_when_both_image_urls_are_valid() -> None:
+    assert _resolved_url(_candidate()) == THUMB_URL
+
+
+def test_original_url_is_used_when_thumbnail_is_missing() -> None:
+    assert _resolved_url(_candidate(thumbnail_url=None)) == ORIGINAL_URL
+
+
+def test_original_url_is_used_when_thumbnail_is_invalid() -> None:
+    assert (
+        _resolved_url(
+            _candidate(
+                thumbnail_url="https://thumb.wikimedia.org.evil.test/thumb.jpg"
+            )
+        )
+        == ORIGINAL_URL
+    )
+
+
+def test_no_image_when_both_image_urls_are_invalid() -> None:
+    assert (
+        _resolved_url(
+            _candidate(
+                thumbnail_url="http://thumb.wikimedia.org/thumb.jpg",
+                original_url="https://upload.wikimedia.org.evil.test/original.jpg",
+            )
+        )
+        is None
+    )
 
 
 def test_successful_result_is_reused_from_cache() -> None:

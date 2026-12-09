@@ -40,7 +40,9 @@ MAX_IMAGE_URL_LENGTH = 2048
 MAX_PLACE_NAME_LENGTH = 120
 MAX_GEO_DISTANCE_METERS = 10_000.0
 NEARBY_GEO_DISTANCE_METERS = 3_000.0
-ALLOWED_IMAGE_HOSTS = frozenset({"upload.wikimedia.org"})
+ALLOWED_IMAGE_HOSTS = frozenset(
+    {"upload.wikimedia.org", "thumb.wikimedia.org"}
+)
 ALLOWED_FILE_PAGE_HOSTS = frozenset({"commons.wikimedia.org"})
 GENERIC_NAME_TOKENS = frozenset(
     {

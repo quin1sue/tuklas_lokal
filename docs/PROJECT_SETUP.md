@@ -59,7 +59,7 @@ cd api
 uv sync --locked
 cp .env.example .env                 # fill keys locally; never commit
 uv run uvicorn api.main:app --reload # http://127.0.0.1:8000
-uv run pytest                        # 388 offline tests
+uv run pytest                        # 396 offline tests
 curl http://127.0.0.1:8000/health
 curl 'http://127.0.0.1:8000/api/v1/places/search?name=Picnic%20Grove&limit=10'
 ```

@@ -19,10 +19,12 @@ Read [`AGENTS.md`](AGENTS.md) before changing this directory. Product scope is i
 | `POST /api/v1/routes` | **Implemented; offline tests plus a live provider check** | Walking/driving route, Tagaytay destination, normalized LineString |
 | `GET /api/v1/discover/nearby` | **Implemented, deferred** | Retained code; not a submission feature; do not extend |
 
-The suite has **388 offline tests**. Live Geoapify Search and Place Details passed on 2026-12-01, a
+The suite has **396 offline tests**. Live Geoapify Search and Place Details passed on 2026-12-01, a
 live Identify smoke test with a generated sign image passed, and live walking and driving routes
-were checked on 2026-12-06. Wikimedia Commons was tested only with mocked HTTP; no live Commons
-retrieval was performed. Real-photo Identify accuracy and physical-device routing remain unverified.
+were checked on 2026-12-06. A 2026-12-09 Commons smoke test resolved one destination and accepted
+one candidate, but the image download returned HTTP 429, so successful live image retrieval and
+visual relevance remain unverified. Real-photo Identify accuracy and physical-device routing remain
+unverified.
 CORS is not configured; native Android does not need it.
 
 ## Identify contract
@@ -159,7 +161,7 @@ api/
 cd api
 uv sync --locked
 uv run uvicorn api.main:app --reload       # http://127.0.0.1:8000
-uv run pytest                              # 388 offline tests
+uv run pytest                              # 396 offline tests
 curl http://127.0.0.1:8000/health
 curl 'http://127.0.0.1:8000/api/v1/places/search?name=Picnic%20Grove&limit=10'
 curl -F 'image=@/path/to/tagaytay-place.jpg' http://127.0.0.1:8000/api/v1/identify
