@@ -5,6 +5,8 @@ structured clues, then searches Geoapify through the existing place-search servi
 client and AI client are injected so tests can replace both without network access.
 """
 
+import asyncio
+import logging
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Request, UploadFile
@@ -12,8 +14,11 @@ from fastapi import APIRouter, Depends, File, Request, UploadFile
 from api.content.loader import Boundary, load_boundary
 from api.core.config import Settings, get_settings
 from api.core.errors import AppError
-from api.integrations.gemini import ClueExtractionClient
-from api.integrations.geoapify import GeoapifyPlacesClient
+from api.integrations.gemini import AI_ERROR_MESSAGE, ClueExtractionClient
+from api.integrations.geoapify import (
+    PROVIDER_TIMEOUT_MESSAGE,
+    GeoapifyPlacesClient,
+)
 from api.routers.places import get_places_client
 from api.schemas.errors import ErrorEnvelope
 from api.schemas.identify import IdentifyResponse
@@ -21,6 +26,7 @@ from api.services.identify import identify_places
 from api.services.image_validation import validate_upload
 from api.services.scope import SUPPORTED_AREA_NAME
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1", tags=["identify"])
 
 BoundaryDependency = Annotated[Boundary, Depends(load_boundary)]
@@ -48,6 +54,16 @@ def get_clue_client(request: Request) -> ClueExtractionClient:
 ClueClientDependency = Annotated[
     ClueExtractionClient, Depends(get_clue_client)
 ]
+
+
+async def _abort_if_disconnected(request: Request) -> None:
+    if await request.is_disconnected():
+        logger.info("Identify request aborted after client disconnect")
+        raise AppError(
+            code="invalid_request",
+            message="Request cancelled because the client disconnected.",
+            status_code=499,
+        )
 
 
 @router.post(
@@ -81,6 +97,7 @@ ClueClientDependency = Annotated[
     },
 )
 async def identify_endpoint(
+    request: Request,
     boundary: BoundaryDependency,
     places_client: PlacesClientDependency,
     clue_client: ClueClientDependency,
@@ -95,12 +112,58 @@ async def identify_endpoint(
         max_bytes=settings.ai_max_image_bytes,
         max_pixels=settings.ai_max_image_pixels,
     )
-    clues = await clue_client.extract_clues(
-        image_bytes=validated.data,
-        mime_type=validated.content_type,
-    )
-    return await identify_places(
-        clues=clues,
-        client=places_client,
-        boundary=boundary,
-    )
+    await _abort_if_disconnected(request)
+
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + settings.identify_timeout_seconds
+
+    ai_remaining = max(0.0, deadline - loop.time())
+    try:
+        async with asyncio.timeout(ai_remaining):
+            clues = await clue_client.extract_clues(
+                image_bytes=validated.data,
+                mime_type=validated.content_type,
+            )
+    except TimeoutError as exc:
+        logger.warning(
+            "Identify AI phase exceeded overall deadline timeout=%.2fs",
+            settings.identify_timeout_seconds,
+        )
+        raise AppError(
+            code="ai_error",
+            message=AI_ERROR_MESSAGE,
+            status_code=502,
+        ) from exc
+
+    await _abort_if_disconnected(request)
+
+    places_remaining = deadline - loop.time()
+    if places_remaining <= 0:
+        logger.warning(
+            "Identify place lookup skipped after deadline exhausted timeout=%.2fs",
+            settings.identify_timeout_seconds,
+        )
+        raise AppError(
+            code="provider_timeout",
+            message=PROVIDER_TIMEOUT_MESSAGE,
+            status_code=504,
+        )
+
+    try:
+        async with asyncio.timeout(places_remaining):
+            return await identify_places(
+                clues=clues,
+                client=places_client,
+                boundary=boundary,
+            )
+    except TimeoutError as exc:
+        logger.warning(
+            "Identify place lookup timed out remaining=%.2fs timeout=%.2fs",
+            places_remaining,
+            settings.identify_timeout_seconds,
+        )
+        raise AppError(
+            code="provider_timeout",
+            message=PROVIDER_TIMEOUT_MESSAGE,
+            status_code=504,
+        ) from exc

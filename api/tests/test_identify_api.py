@@ -1,15 +1,21 @@
 """API tests for ``POST /api/v1/identify`` using fake AI and place clients."""
 
+import asyncio
 from collections.abc import Iterator
 from io import BytesIO
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from google.genai.errors import ServerError
 from PIL import Image
+from starlette.requests import Request
 
+from api.core.config import Settings, get_settings
 from api.core.errors import AppError
-from api.integrations.geoapify import ProviderPlace
+from api.integrations.gemini import AI_ERROR_MESSAGE, MAX_ATTEMPTS, GeminiClueClient
+from api.integrations.geoapify import PROVIDER_TIMEOUT_MESSAGE, ProviderPlace
 from api.main import app
 from api.routers.identify import get_clue_client
 from api.routers.places import get_places_client
@@ -238,4 +244,249 @@ def test_insufficient_evidence_skips_places_and_returns_empty_matches(
     assert response.status_code == 200
     assert response.json()["outcome"] == "insufficient_evidence"
     assert response.json()["matches"] == []
+    assert places_client.calls == []
+
+
+def _gemini_sdk(outcomes: list[Any]) -> Any:
+    class Models:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        async def generate_content(self, **_kwargs: Any) -> Any:
+            item = outcomes[min(self.calls, len(outcomes) - 1)]
+            self.calls += 1
+            if isinstance(item, BaseException):
+                raise item
+            return item
+
+    models = Models()
+    return SimpleNamespace(models=models, aio=SimpleNamespace(models=models))
+
+
+def test_identify_recovers_from_transient_503_via_gemini_client(
+    places_client: FakePlacesClient,
+) -> None:
+    sdk = _gemini_sdk(
+        [
+            ServerError(
+                503,
+                {"error": {"code": 503, "message": "high demand", "status": "UNAVAILABLE"}},
+            ),
+            SimpleNamespace(
+                parsed=ImageClues(
+                    visible_name="Balay Dako",
+                    visible_text=["Tagaytay"],
+                    place_type=PlaceType.RESTAURANT,
+                    search_keywords=["Balay Dako"],
+                )
+            ),
+        ]
+    )
+    real_client = GeminiClueClient(
+        api_key="test-key",
+        model="test-model",
+        timeout_seconds=1.0,
+        sdk_client=sdk,
+        base_retry_delay_seconds=0.001,
+        max_retry_delay_seconds=0.01,
+    )
+    app.dependency_overrides[get_clue_client] = lambda: real_client
+    app.dependency_overrides[get_places_client] = lambda: places_client
+    try:
+        with TestClient(app) as client:
+            response = client.post(
+                "/api/v1/identify",
+                files={"image": ("place.png", _png_bytes(), "image/png")},
+            )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 200
+    assert response.json()["outcome"] == "matched"
+    assert sdk.models.calls == 2
+    assert len(places_client.calls) >= 1
+
+
+def test_identify_returns_ai_error_and_skips_geoapify_when_503_exhausted(
+    places_client: FakePlacesClient,
+) -> None:
+    secret_provider_msg = "INTERNAL_PROVIDER_STACK_OR_DETAIL"
+    sdk = _gemini_sdk(
+        [
+            ServerError(
+                503,
+                {
+                    "error": {
+                        "code": 503,
+                        "message": secret_provider_msg,
+                        "status": "UNAVAILABLE",
+                    }
+                },
+            )
+        ]
+    )
+    real_client = GeminiClueClient(
+        api_key="test-key",
+        model="test-model",
+        timeout_seconds=1.0,
+        sdk_client=sdk,
+        base_retry_delay_seconds=0.001,
+        max_retry_delay_seconds=0.01,
+    )
+    app.dependency_overrides[get_clue_client] = lambda: real_client
+    app.dependency_overrides[get_places_client] = lambda: places_client
+    try:
+        with TestClient(app) as client:
+            response = client.post(
+                "/api/v1/identify",
+                files={"image": ("place.png", _png_bytes(), "image/png")},
+            )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 502
+    assert response.json() == {
+        "error": {
+            "code": "ai_error",
+            "message": AI_ERROR_MESSAGE,
+        }
+    }
+    assert secret_provider_msg not in response.text
+    assert sdk.models.calls == MAX_ATTEMPTS
+    assert places_client.calls == []
+
+
+def test_identify_enforces_overall_deadline_when_geoapify_is_slow(
+    clue_client: FakeClueClient,
+) -> None:
+    class SlowPlacesClient(FakePlacesClient):
+        async def search_places(self, **kwargs: Any) -> tuple[ProviderPlace, ...]:
+            self.calls.append(kwargs)
+            await asyncio.sleep(0.5)
+            return (INSIDE,)
+
+    slow_places = SlowPlacesClient()
+    app.dependency_overrides[get_clue_client] = lambda: clue_client
+    app.dependency_overrides[get_places_client] = lambda: slow_places
+    app.dependency_overrides[get_settings] = lambda: Settings(
+        identify_timeout_seconds=0.05
+    )
+    try:
+        with TestClient(app) as client:
+            response = client.post(
+                "/api/v1/identify",
+                files={"image": ("place.png", _png_bytes(), "image/png")},
+            )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 504
+    assert response.json() == {
+        "error": {
+            "code": "provider_timeout",
+            "message": PROVIDER_TIMEOUT_MESSAGE,
+        }
+    }
+
+
+def test_identify_enforces_collective_deadline_across_ai_and_geoapify() -> None:
+    class SlowClueClient(FakeClueClient):
+        async def extract_clues(
+            self, *, image_bytes: bytes, mime_type: str
+        ) -> ImageClues:
+            self.calls.append(
+                {"image_size": len(image_bytes), "mime_type": mime_type}
+            )
+            await asyncio.sleep(0.04)
+            return self.clues
+
+    class SlowPlacesClient(FakePlacesClient):
+        async def search_places(self, **kwargs: Any) -> tuple[ProviderPlace, ...]:
+            self.calls.append(kwargs)
+            await asyncio.sleep(0.04)
+            return (INSIDE,)
+
+    slow_clue = SlowClueClient()
+    slow_places = SlowPlacesClient()
+    app.dependency_overrides[get_clue_client] = lambda: slow_clue
+    app.dependency_overrides[get_places_client] = lambda: slow_places
+    app.dependency_overrides[get_settings] = lambda: Settings(
+        ai_timeout_seconds=1.0,
+        identify_timeout_seconds=0.06,
+    )
+    try:
+        with TestClient(app) as client:
+            response = client.post(
+                "/api/v1/identify",
+                files={"image": ("place.png", _png_bytes(), "image/png")},
+            )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 504
+    assert response.json() == {
+        "error": {
+            "code": "provider_timeout",
+            "message": PROVIDER_TIMEOUT_MESSAGE,
+        }
+    }
+    assert len(slow_clue.calls) == 1
+    assert len(slow_places.calls) == 1
+
+
+def test_identify_skips_geoapify_when_client_disconnects_during_ai(
+    places_client: FakePlacesClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class DisconnectingClueClient(FakeClueClient):
+        pass
+
+    disconnect_calls = 0
+
+    async def fake_is_disconnected(self: Request) -> bool:
+        nonlocal disconnect_calls
+        disconnect_calls += 1
+        # First check (before Gemini) is connected; second check (after Gemini) is disconnected.
+        return disconnect_calls >= 2
+
+    monkeypatch.setattr(Request, "is_disconnected", fake_is_disconnected)
+    clue = DisconnectingClueClient()
+    app.dependency_overrides[get_clue_client] = lambda: clue
+    app.dependency_overrides[get_places_client] = lambda: places_client
+    try:
+        with TestClient(app) as client:
+            response = client.post(
+                "/api/v1/identify",
+                files={"image": ("place.png", _png_bytes(), "image/png")},
+            )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 499
+    assert len(clue.calls) == 1
+    assert places_client.calls == []
+
+
+def test_identify_aborts_before_gemini_when_client_already_disconnected(
+    clue_client: FakeClueClient,
+    places_client: FakePlacesClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def always_disconnected(self: Request) -> bool:
+        return True
+
+    monkeypatch.setattr(Request, "is_disconnected", always_disconnected)
+    app.dependency_overrides[get_clue_client] = lambda: clue_client
+    app.dependency_overrides[get_places_client] = lambda: places_client
+    try:
+        with TestClient(app) as client:
+            response = client.post(
+                "/api/v1/identify",
+                files={"image": ("place.png", _png_bytes(), "image/png")},
+            )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 499
+    assert clue_client.calls == []
     assert places_client.calls == []

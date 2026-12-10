@@ -51,17 +51,22 @@ class BackendApiClient {
   BackendApiClient({
     http.Client? httpClient,
     Uri? baseUri,
-    this.timeout = _defaultTimeout,
+    Duration? timeout,
+    Duration? identifyTimeout,
   }) : _http = httpClient ?? http.Client(),
        _ownsHttpClient = httpClient == null,
-       _baseUri = baseUri ?? ApiConfig.baseUri;
+       _baseUri = baseUri ?? ApiConfig.baseUri,
+       timeout = timeout ?? _defaultTimeout,
+       identifyTimeout = identifyTimeout ?? timeout ?? _defaultIdentifyTimeout;
 
   static const Duration _defaultTimeout = Duration(seconds: 15);
+  static const Duration _defaultIdentifyTimeout = Duration(seconds: 50);
 
   final http.Client _http;
   final bool _ownsHttpClient;
   final Uri _baseUri;
   final Duration timeout;
+  final Duration identifyTimeout;
 
   /// Searches Tagaytay places by name, category, or both.
   ///
@@ -162,7 +167,7 @@ class BackendApiClient {
       );
 
     try {
-      final response = await _send(request).timeout(timeout);
+      final response = await _send(request).timeout(identifyTimeout);
       final result = _decodeSuccess(
         response,
         'The backend could not identify this place. Please try again.',

@@ -1,3 +1,4 @@
+
 """Geoapify Places and Place Details client.
 
 Verified against Geoapify's official documentation and its current OpenAPI specifications on
@@ -33,8 +34,9 @@ logger = logging.getLogger(__name__)
 GEOAPIFY_BASE_URL = "https://api.geoapify.com"
 PLACES_PATH = "/v2/places"
 PLACE_DETAILS_PATH = "/v2/place-details"
+
 CONNECT_TIMEOUT_SECONDS = 5.0
-READ_TIMEOUT_SECONDS = 10.0
+READ_TIMEOUT_SECONDS = 20.0
 
 PROVIDER_ERROR_MESSAGE = "Place search is temporarily unavailable. Please try again."
 PROVIDER_TIMEOUT_MESSAGE = "Place search took too long. Please try again."
@@ -242,6 +244,7 @@ def _geometry_payload(polygons: tuple[PolygonCoordinates, ...]) -> dict[str, obj
                 for ring in polygons[0]
             ],
         }
+
     return {
         "type": "MultiPolygon",
         "coordinates": [
@@ -259,7 +262,9 @@ def _provider_error(
 ) -> AppError:
     if status_code == 429:
         return AppError(
-            code="quota_exceeded", message=QUOTA_EXCEEDED_MESSAGE, status_code=429
+            code="quota_exceeded",
+            message=QUOTA_EXCEEDED_MESSAGE,
+            status_code=429,
         )
     return AppError(code="provider_error", message=message, status_code=502)
 
@@ -302,8 +307,10 @@ class GeoapifyPlacesClient:
             "filter": {"type": "polygon", "geometry": _geometry_payload(polygons)},
             "limit": limit,
         }
+
         if name is not None:
             body["name"] = name
+
         if bias is not None:
             longitude, latitude = bias
             body["bias"] = {"type": "proximity", "lon": longitude, "lat": latitude}
@@ -315,14 +322,20 @@ class GeoapifyPlacesClient:
                 json=body,
             )
         except httpx.TimeoutException as exc:
-            logger.warning("Geoapify Places timed out")
+            logger.warning(
+                "Geoapify Places timed out type=%s",
+                type(exc).__name__,
+            )
             raise AppError(
                 code="provider_timeout",
                 message=PROVIDER_TIMEOUT_MESSAGE,
                 status_code=504,
             ) from exc
         except httpx.HTTPError as exc:
-            logger.warning("Geoapify Places transport error type=%s", type(exc).__name__)
+            logger.warning(
+                "Geoapify Places transport error type=%s",
+                type(exc).__name__,
+            )
             raise _provider_error(502) from exc
 
         if response.status_code != 200:
@@ -333,7 +346,8 @@ class GeoapifyPlacesClient:
             collection = _FeatureCollection.model_validate(response.json())
         except (ValueError, ValidationError) as exc:
             logger.error(
-                "Malformed Geoapify Places payload type=%s", type(exc).__name__
+                "Malformed Geoapify Places payload type=%s",
+                type(exc).__name__,
             )
             raise _provider_error(502) from exc
 
@@ -375,23 +389,27 @@ class GeoapifyPlacesClient:
             ) from exc
         except httpx.HTTPError as exc:
             logger.warning(
-                "Geoapify Place Details transport error type=%s", type(exc).__name__
+                "Geoapify Place Details transport error type=%s",
+                type(exc).__name__,
             )
             raise _provider_error(
-                502, message=DETAILS_PROVIDER_ERROR_MESSAGE
+                502,
+                message=DETAILS_PROVIDER_ERROR_MESSAGE,
             ) from exc
 
         # Geoapify documents 400 (not 404) for an invalid/unavailable place identifier.
         if response.status_code in (400, 404):
             logger.info(
-                "Geoapify Place Details unavailable status=%s", response.status_code
+                "Geoapify Place Details unavailable status=%s",
+                response.status_code,
             )
             return None
 
         if response.status_code != 200:
             logger.warning("Geoapify Place Details status=%s", response.status_code)
             raise _provider_error(
-                response.status_code, message=DETAILS_PROVIDER_ERROR_MESSAGE
+                response.status_code,
+                message=DETAILS_PROVIDER_ERROR_MESSAGE,
             )
 
         try:
@@ -402,7 +420,8 @@ class GeoapifyPlacesClient:
                 type(exc).__name__,
             )
             raise _provider_error(
-                502, message=DETAILS_PROVIDER_ERROR_MESSAGE
+                502,
+                message=DETAILS_PROVIDER_ERROR_MESSAGE,
             ) from exc
 
         if not collection.features:
@@ -413,7 +432,10 @@ class GeoapifyPlacesClient:
             logger.error(
                 "Malformed Geoapify Place Details payload: missing coordinates"
             )
-            raise _provider_error(502, message=DETAILS_PROVIDER_ERROR_MESSAGE)
+            raise _provider_error(
+                502,
+                message=DETAILS_PROVIDER_ERROR_MESSAGE,
+            )
 
         image = None
         media = properties.wiki_and_media
@@ -446,6 +468,7 @@ def create_places_http_client() -> httpx.AsyncClient:
     return httpx.AsyncClient(
         base_url=GEOAPIFY_BASE_URL,
         timeout=httpx.Timeout(
-            READ_TIMEOUT_SECONDS, connect=CONNECT_TIMEOUT_SECONDS
+            READ_TIMEOUT_SECONDS,
+            connect=CONNECT_TIMEOUT_SECONDS,
         ),
     )

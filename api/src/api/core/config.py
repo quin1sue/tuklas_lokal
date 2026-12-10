@@ -50,6 +50,7 @@ class Settings(BaseSettings):
     # code; the default is the low-cost, image-capable Flash-Lite model verified on 2026-12-01.
     ai_model: str = "gemini-3.5-flash-lite"
     ai_timeout_seconds: float = 30.0
+    identify_timeout_seconds: float = 45.0
     ai_max_image_bytes: int = 8 * 1024 * 1024
     ai_max_image_pixels: int = 40_000_000
 

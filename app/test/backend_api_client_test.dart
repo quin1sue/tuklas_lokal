@@ -621,4 +621,75 @@ void main() {
     );
     expect(requested, isFalse);
   });
+
+  test('uses dedicated longer default timeout for identify than other endpoints', () {
+    final client = BackendApiClient(
+      httpClient: MockClient((_) async => http.Response('{}', 200)),
+      baseUri: Uri.parse(_baseUrl),
+    );
+    addTearDown(client.close);
+
+    expect(client.timeout, const Duration(seconds: 15));
+    expect(client.identifyTimeout, const Duration(seconds: 50));
+    expect(client.identifyTimeout, greaterThan(client.timeout));
+  });
+
+  test(
+    'identify succeeds within dedicated timeout while other endpoints keep shorter timeout',
+    () async {
+      final File file = await _tempImage();
+      addTearDown(() => file.parent.delete(recursive: true));
+
+      final client = BackendApiClient(
+        httpClient: MockClient((request) async {
+          await Future<void>.delayed(const Duration(milliseconds: 60));
+          if (request.url.path.endsWith('/identify')) {
+            return http.Response(_identifyBody, 200, headers: _jsonHeaders);
+          }
+          if (request.url.path.endsWith('/routes')) {
+            return http.Response(_routeBody, 200, headers: _jsonHeaders);
+          }
+          if (request.url.path.contains('/places/search')) {
+            return http.Response(_searchBody, 200, headers: _jsonHeaders);
+          }
+          return http.Response(_detailsBody, 200, headers: _jsonHeaders);
+        }),
+        baseUri: Uri.parse(_baseUrl),
+        timeout: const Duration(milliseconds: 20),
+        identifyTimeout: const Duration(milliseconds: 200),
+      );
+      addTearDown(client.close);
+
+      final identifyResponse = await client.identifyPlace(
+        imagePath: file.path,
+        contentType: 'image/png',
+      );
+      expect(identifyResponse.outcome, IdentifyOutcome.matched);
+
+      await expectLater(
+        client.searchPlaces(name: 'Picnic Grove'),
+        throwsA(
+          isA<ApiException>().having((error) => error.code, 'code', 'timeout'),
+        ),
+      );
+      await expectLater(
+        client.fetchPlaceDetails('place-picnic-grove'),
+        throwsA(
+          isA<ApiException>().having((error) => error.code, 'code', 'timeout'),
+        ),
+      );
+      await expectLater(
+        client.fetchRoute(
+          const RouteRequest(
+            origin: RoutePoint(latitude: 14.1, longitude: 120.9),
+            destination: RoutePoint(latitude: 14.11, longitude: 120.91),
+            profile: RouteProfile.walking,
+          ),
+        ),
+        throwsA(
+          isA<ApiException>().having((error) => error.code, 'code', 'timeout'),
+        ),
+      );
+    },
+  );
 }

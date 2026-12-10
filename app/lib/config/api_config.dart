@@ -7,7 +7,7 @@
 class ApiConfig {
   const ApiConfig._();
 
-  static const String defaultBaseUrl = 'https://tuklas-lokal.onrender.com';
+  static const String defaultBaseUrl = 'http://10.0.2.2:8000';
 
   /// The base URL selected by `--dart-define`, defaulting to the Android emulator host.
   static Uri get baseUri {
